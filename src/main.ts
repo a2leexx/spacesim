@@ -1,6 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat'
 import { Game } from './game'
-import { createHomeWorld } from './content/world'
+import { createUniverseWorld } from './content/world'
 import { SceneManager } from './render/scene'
 import { Input } from './ui/input'
 import { Hud, computeHud } from './ui/hud'
@@ -17,7 +17,7 @@ async function boot(): Promise<void> {
     '<div id="help">W/S pitch · A/D yaw · Q/E roll · Shift/Ctrl throttle · Space engine · &lt;/&gt; warp · X kill-rot · M map</div>'
 
   const scene = new SceneManager(document.querySelector<HTMLDivElement>('#view')!)
-  const game = new Game(createHomeWorld(), scene)
+  const game = new Game(createUniverseWorld(), scene)
   const map = new MapView(app)
   const input = new Input()
   input.attach()

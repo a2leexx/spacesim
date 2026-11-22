@@ -12,6 +12,8 @@ export class MapView {
   private scale = 1
   private cx = 0
   private cy = 0
+  private zoomMode: 'system' | 'all' = 'system'
+  private zoomFactor = 1
 
   constructor(private container: HTMLElement) {
     this.canvas = document.createElement('canvas')
@@ -21,8 +23,20 @@ export class MapView {
     this.container.appendChild(this.canvas)
     this.ctx = this.canvas.getContext('2d')!
     this.canvas.addEventListener('click', this.onClick)
+    this.canvas.addEventListener('wheel', this.onWheel)
+    window.addEventListener('keydown', this.onKey)
     this.resize()
     window.addEventListener('resize', this.resize)
+  }
+
+  private onKey = (e: KeyboardEvent): void => {
+    if (e.code === 'KeyZ') this.zoomMode = this.zoomMode === 'system' ? 'all' : 'system'
+  }
+
+  private onWheel = (e: WheelEvent): void => {
+    e.preventDefault()
+    this.zoomFactor *= e.deltaY < 0 ? 1.2 : 1 / 1.2
+    this.zoomFactor = Math.min(50, Math.max(0.05, this.zoomFactor))
   }
 
   private resize = (): void => {
@@ -50,7 +64,8 @@ export class MapView {
     for (const b of game.fullWorld.bodies) {
       if (b.orbit && b.parent === 'star1') maxA = Math.max(maxA, b.orbit.a)
     }
-    this.scale = Math.min(w, h) / (2 * maxA * 1.15)
+    if (this.zoomMode === 'all') maxA = 11000 * AU
+    this.scale = (Math.min(w, h) / (2 * maxA * 1.15)) * this.zoomFactor
     this.cx = w / 2
     this.cy = h / 2
 
@@ -91,7 +106,7 @@ export class MapView {
 
     ctx.fillStyle = '#8899aa'
     ctx.font = '12px monospace'
-    ctx.fillText('map — click a body to target · M to return', 12, h - 12)
+    ctx.fillText('map — click body to target · Z system/all · wheel zoom · M return', 12, h - 12)
   }
 
   private onClick = (e: MouseEvent): void => {
