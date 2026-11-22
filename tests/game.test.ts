@@ -111,4 +111,12 @@ describe('Game', () => {
     expect(g.warp).toBe(1)
     expect(altitude(g)).toBeCloseTo(altBefore, -3)
   })
+
+  it('HUD values are body-relative, not inertial', () => {
+    const g = new Game(createM1World())
+    expect(g.hudValues().altitude).toBeCloseTo(3, 0) // on the pad
+    setOrbit(g, 200e3)
+    expect(g.hudValues().altitude).toBeCloseTo(200e3, -2)
+    expect(g.hudValues().apoapsis).toBeCloseTo(200e3, -2)
+  })
 })

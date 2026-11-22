@@ -3,7 +3,7 @@ import { Game } from './game'
 import { createUniverseWorld } from './content/world'
 import { SceneManager } from './render/scene'
 import { Input } from './ui/input'
-import { Hud, computeHud } from './ui/hud'
+import { Hud } from './ui/hud'
 import { MapView } from './ui/map'
 import { dist } from './sim/vec3'
 import { bodyPosition } from './sim/world'
@@ -30,7 +30,7 @@ async function boot(): Promise<void> {
     game.command = input.consume()
     game.frame(dt)
 
-    const h = computeHud(game.ship.r, game.ship.v, game.central.mu, game.central.radius)
+    const h = game.hudValues()
     let targetLine = ''
     if (game.target) {
       const tp = bodyPosition(game.fullWorld, game.target.id, game.time)

@@ -14,6 +14,7 @@ import { integrateAttitude, quatFromAxisAngle, type ShipState } from './sim/ship
 import type { Body } from './sim/body'
 import { RapierShip, SHIP_HALF_HEIGHT } from './physics/rapierShip'
 import { defaultCommand, type Command } from './ui/input'
+import { computeHud, type HudValues } from './ui/hud'
 import type { SceneManager } from './render/scene'
 
 const ATTITUDE_RATE = 1.0 // rad/s at full deflection
@@ -140,5 +141,17 @@ export class Game {
     this.command.warp = 0
     this.command.killRot = false
     this.command.map = false
+  }
+
+  // HUD elements are relative to the central body, not the inertial frame.
+  hudValues(): HudValues {
+    const cPos = bodyPosition(this.fullWorld, this.central.id, this.time)
+    const cVel = bodyVelocity(this.fullWorld, this.central.id, this.time)
+    return computeHud(
+      sub(this.ship.r, cPos),
+      sub(this.ship.v, cVel),
+      this.central.mu,
+      this.central.radius,
+    )
   }
 }
