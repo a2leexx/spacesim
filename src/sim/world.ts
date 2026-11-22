@@ -1,4 +1,4 @@
-import { v3, dist, type Vec3 } from './vec3'
+import { v3, add, dist, type Vec3 } from './vec3'
 import { positionAt, type Body } from './body'
 import { propagate, type Elements } from './kepler'
 
@@ -32,7 +32,7 @@ export function bodyVelocity(world: World, id: string, t: number): Vec3 {
     nu: b.orbit.phase0,
     mu: parent.mu,
   }
-  return propagate(el, t).v
+  return add(bodyVelocity(world, b.parent, t), propagate(el, t).v)
 }
 
 export function dominantBody(world: World, r: Vec3, t: number): Body {

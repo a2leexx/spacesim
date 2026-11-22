@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import { v3, add, sub, dot, norm, len, dist, type Vec3 } from '../../src/sim/vec3'
-import { meanMotion } from '../../src/sim/kepler'
+import { meanMotion, propagate } from '../../src/sim/kepler'
 import { positionAt } from '../../src/sim/body'
 import { bodyPosition, bodyVelocity, dominantBody } from '../../src/sim/world'
 import { accelerationAt } from '../../src/sim/gravity'
-import { createM1World } from '../../src/content/world'
+import { createM1World, createHomeWorld } from '../../src/content/world'
 
 function expectVecClose(actual: Vec3, expected: Vec3, relTol: number) {
   const err = len(sub(actual, expected)) / Math.max(len(expected), 1)
@@ -68,5 +68,19 @@ describe('bodyVelocity', () => {
     // at t=0 planet at (a,0,0), prograde velocity along +Y
     expect(v.y).toBeGreaterThan(0)
     expect(Math.abs(v.x)).toBeLessThan(1)
+  })
+
+  it('moon velocity is inertial (includes parent planet orbital velocity)', () => {
+    const w = createHomeWorld()
+    const v1a = bodyVelocity(w, '1a', 0)
+    const vmoon = bodyVelocity(w, '1a-1', 0)
+    const moon = w.byId.get('1a-1')!
+    const el = {
+      a: moon.orbit!.a, e: 0, i: 0, Omega: 0, omega: 0,
+      nu: moon.orbit!.phase0, mu: w.byId.get('1a')!.mu,
+    }
+    const vrel = propagate(el, 0).v
+    expectVecClose(vmoon, add(v1a, vrel), 1e-9)
+    expect(len(vmoon)).toBeGreaterThan(len(v1a) * 0.9)
   })
 })
