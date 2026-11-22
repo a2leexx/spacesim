@@ -4,9 +4,9 @@ export interface Command {
   roll: number
   throttleUp: boolean
   throttleDown: boolean
-  engine: boolean
+  fullThrottle: boolean // Z edge
+  cut: boolean // X edge — cut engine (throttle to 0)
   warp: number // edge: -1 / 0 / +1
-  killRot: boolean // edge
   map: boolean // edge
 }
 
@@ -17,9 +17,9 @@ export function defaultCommand(): Command {
     roll: 0,
     throttleUp: false,
     throttleDown: false,
-    engine: false,
+    fullThrottle: false,
+    cut: false,
     warp: 0,
-    killRot: false,
     map: false,
   }
 }
@@ -31,7 +31,6 @@ export function mapKeys(pressed: Set<string>) {
     roll: (pressed.has('KeyE') ? 1 : 0) - (pressed.has('KeyQ') ? 1 : 0),
     throttleUp: pressed.has('ShiftLeft') || pressed.has('ShiftRight'),
     throttleDown: pressed.has('ControlLeft') || pressed.has('ControlRight'),
-    engine: pressed.has('Space'),
   }
 }
 
@@ -53,7 +52,8 @@ export class Input {
     this.pressed.add(e.code)
     if (e.code === 'Period') this.command.warp = 1
     if (e.code === 'Comma') this.command.warp = -1
-    if (e.code === 'KeyX') this.command.killRot = true
+    if (e.code === 'KeyZ') this.command.fullThrottle = true
+    if (e.code === 'KeyX') this.command.cut = true
     if (e.code === 'KeyM') this.command.map = true
     if (e.code === 'Space') e.preventDefault()
   }
@@ -69,10 +69,10 @@ export class Input {
     this.command.roll = c.roll
     this.command.throttleUp = c.throttleUp
     this.command.throttleDown = c.throttleDown
-    this.command.engine = c.engine
     const out = { ...this.command }
     this.command.warp = 0
-    this.command.killRot = false
+    this.command.fullThrottle = false
+    this.command.cut = false
     this.command.map = false
     return out
   }

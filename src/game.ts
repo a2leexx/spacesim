@@ -82,13 +82,13 @@ export class Game {
     const cmd = this.command
     if (cmd.throttleUp) this.ship.throttle = Math.min(1, this.ship.throttle + dtReal)
     if (cmd.throttleDown) this.ship.throttle = Math.max(0, this.ship.throttle - dtReal)
+    if (cmd.fullThrottle) this.ship.throttle = 1
+    if (cmd.cut) this.ship.throttle = 0
     if (cmd.warp > 0) this.requestedWarp = nextWarpStep(this.requestedWarp, 1)
     if (cmd.warp < 0) this.requestedWarp = nextWarpStep(this.requestedWarp, -1)
     if (cmd.map) this.view = this.view === 'flight' ? 'map' : 'flight'
 
-    const omega = cmd.killRot
-      ? v3(0, 0, 0)
-      : v3(cmd.pitch * ATTITUDE_RATE, cmd.yaw * ATTITUDE_RATE, cmd.roll * ATTITUDE_RATE)
+    const omega = v3(cmd.pitch * ATTITUDE_RATE, cmd.yaw * ATTITUDE_RATE, cmd.roll * ATTITUDE_RATE)
     this.ship.attitude = integrateAttitude(this.ship.attitude, omega, dtReal)
 
     const dom = dominantBody(this.fullWorld, this.ship.r, this.time)
@@ -96,7 +96,7 @@ export class Game {
     const planetPos = bodyPosition(this.fullWorld, dom.id, this.time)
     const planetVel = bodyVelocity(this.fullWorld, dom.id, this.time)
     const alt = len(sub(this.ship.r, planetPos)) - dom.radius
-    const underThrust = cmd.engine && this.ship.throttle > 0
+    const underThrust = this.ship.throttle > 0
     const warp = clampWarp(this.requestedWarp, alt, underThrust)
     const useRapier = warp === 1 && dom.kind !== 'star' && alt < SURFACE_ALT
 
@@ -115,7 +115,7 @@ export class Game {
       const g = accelerationAt(this.dynWorld, cur.r, this.time)
       const drag = dragAccel(dom.atmosphere, localAlt, cur.v, this.ship.dragCoef)
       const accelWorld = add(g, drag)
-      const thrustAccel = (cmd.engine ? this.ship.throttle : 0) * this.ship.thrustAccel
+      const thrustAccel = this.ship.throttle * this.ship.thrustAccel
       this.rapier.step(dtReal, accelWorld, thrustAccel, this.ship.attitude)
       const st = this.rapier.state()
       this.time += dtReal
@@ -126,7 +126,7 @@ export class Game {
       this.ship.attitude = st.attitude
     } else {
       this.rapierActive = false
-      const effThrottle = warp === 1 && cmd.engine ? this.ship.throttle : 0
+      const effThrottle = warp === 1 ? this.ship.throttle : 0
       const res = integrate(
         this.fullWorld,
         { ...this.ship, throttle: effThrottle },
@@ -141,7 +141,8 @@ export class Game {
     this.warp = warp
     this.scene?.render(this)
     this.command.warp = 0
-    this.command.killRot = false
+    this.command.fullThrottle = false
+    this.command.cut = false
     this.command.map = false
   }
 

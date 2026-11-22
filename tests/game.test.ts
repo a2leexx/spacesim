@@ -15,19 +15,17 @@ beforeAll(async () => {
 })
 
 describe('mapKeys', () => {
-  it('maps WASD/QE to attitude rates and Shift/Ctrl/Space to throttle/engine', () => {
-    const c = mapKeys(new Set(['KeyW', 'KeyD', 'KeyE', 'ShiftLeft', 'Space']))
+  it('maps WASD/QE to attitude rates and Shift/Ctrl to throttle', () => {
+    const c = mapKeys(new Set(['KeyW', 'KeyD', 'KeyE', 'ShiftLeft']))
     expect(c.pitch).toBe(1)
     expect(c.yaw).toBe(1)
     expect(c.roll).toBe(1)
     expect(c.throttleUp).toBe(true)
-    expect(c.engine).toBe(true)
     const d = mapKeys(new Set(['KeyS', 'KeyA', 'KeyQ', 'ControlLeft']))
     expect(d.pitch).toBe(-1)
     expect(d.yaw).toBe(-1)
     expect(d.roll).toBe(-1)
     expect(d.throttleDown).toBe(true)
-    expect(d.engine).toBe(false)
   })
 })
 
@@ -71,13 +69,27 @@ describe('Game', () => {
     expect(g.view).toBe('flight')
   })
 
-  it('launch: engine + throttle raises altitude over the planet', () => {
+  it('launch: throttle raises altitude over the planet (engine auto)', () => {
     const g = new Game(createM1World())
     const alt0 = altitude(g)
-    g.command.engine = true
     g.ship.throttle = 1
     for (let i = 0; i < 20; i++) g.frame(0.05)
     expect(altitude(g)).toBeGreaterThan(alt0)
+  })
+
+  it('throttle: Shift ramps up, X cuts to 0, Z sets full', () => {
+    const g = new Game(createM1World())
+    g.command.throttleUp = true
+    g.frame(0.5)
+    expect(g.ship.throttle).toBeCloseTo(0.5, 6)
+    g.command.throttleUp = false
+    g.command.cut = true
+    g.frame(0.05)
+    expect(g.ship.throttle).toBe(0)
+    g.command.cut = false
+    g.command.fullThrottle = true
+    g.frame(0.05)
+    expect(g.ship.throttle).toBe(1)
   })
 
   it('warp > 1 integrates and advances sim time by dtReal*warp', () => {
@@ -93,7 +105,6 @@ describe('Game', () => {
     const g = new Game(createM1World())
     setOrbit(g, 200e3)
     g.requestedWarp = 10000
-    g.command.engine = true
     g.ship.throttle = 1
     g.frame(0.1)
     expect(g.warp).toBe(1)

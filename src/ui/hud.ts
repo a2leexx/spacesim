@@ -36,9 +36,9 @@ const fmtTime = (s: number): string => {
 export class Hud {
   constructor(private el: HTMLElement) {}
 
-  update(h: HudValues, warp: number, bodyName: string, targetLine = ''): void {
+  update(h: HudValues, warp: number, bodyName: string, throttle: number, targetLine = ''): void {
     this.el.textContent =
-      `body: ${bodyName}   warp: x${warp}\n` +
+      `body: ${bodyName}   warp: x${warp}   thr: ${(throttle * 100).toFixed(0)}%\n` +
       `alt: ${fmt(h.altitude)}   spd: ${fmt(h.speed)}\n` +
       `apo: ${fmt(h.apoapsis)}   peri: ${fmt(h.periapsis)}   T: ${fmtTime(h.period)}` +
       (targetLine ? `\n${targetLine}` : '')
