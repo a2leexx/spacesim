@@ -14,7 +14,7 @@ async function boot(): Promise<void> {
   app.innerHTML =
     '<div id="view"></div>' +
     '<pre id="hud"></pre>' +
-    '<div id="help">W/S pitch · A/D yaw · Q/E roll · Shift/Ctrl throttle · Space engine · &lt;/&gt; warp · X kill-rot · M map</div>'
+    '<div id="help">mouse: orbit/zoom · W/S pitch · A/D yaw · Q/E roll · Shift/Ctrl throttle · Space engine · &lt;/&gt; warp · X kill-rot · M map</div>'
 
   const scene = new SceneManager(document.querySelector<HTMLDivElement>('#view')!)
   const game = new Game(createUniverseWorld(), scene)

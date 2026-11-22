@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { add, sub, norm } from '../sim/vec3'
 import { bodyPosition } from '../sim/world'
 import type { Game } from '../game'
@@ -11,6 +12,7 @@ export class SceneManager {
   private renderer: THREE.WebGLRenderer
   private scene: THREE.Scene
   private camera: THREE.PerspectiveCamera
+  private controls: OrbitControls
   private sun: THREE.DirectionalLight
   private planetView: PlanetView
   private shipView: ShipView
@@ -26,6 +28,14 @@ export class SceneManager {
     this.scene = new THREE.Scene()
     this.scene.background = new THREE.Color(0x000005)
     this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1e13)
+    this.camera.position.set(30, 20, 30)
+
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement)
+    this.controls.target.set(0, 0, 0) // ship sits at the floating origin
+    this.controls.enableDamping = true
+    this.controls.dampingFactor = 0.08
+    this.controls.minDistance = 5
+    this.controls.maxDistance = 1e9
 
     this.scene.add(new THREE.AmbientLight(0xffffff, 0.25))
     this.sun = new THREE.DirectionalLight(0xffffff, 2.0)
@@ -61,9 +71,7 @@ export class SceneManager {
     this.sun.position.set(sunDir.x * 1e7, sunDir.y * 1e7, sunDir.z * 1e7)
     this.sun.target.position.set(0, 0, 0)
 
-    this.camera.position.set(30, 20, 30)
-    this.camera.lookAt(0, 0, 0)
-
+    this.controls.update()
     this.renderer.render(this.scene, this.camera)
   }
 }
