@@ -5,7 +5,7 @@ import type { Body } from '../sim/body'
 
 const TERRAIN_AMP = 300 // metres
 const PAD_RADIUS = 40 // flat spawn pad radius
-const SHIP_HALF_HEIGHT = 3
+export const SHIP_HALF_HEIGHT = 3
 const RECENTER_DIST = 10000
 
 function hash2(ix: number, iz: number, seed: number): number {

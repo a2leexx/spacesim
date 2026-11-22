@@ -1,4 +1,4 @@
-import { v3, add, scale, cross, dist, type Vec3 } from './vec3'
+import { v3, add, scale, cross, dist, len, type Vec3 } from './vec3'
 import { accelerationAt } from './gravity'
 import { dominantBody, bodyPosition, type World } from './world'
 import { dragAccel } from './atmosphere'
@@ -22,6 +22,33 @@ export interface ShipState {
 }
 
 export const IDENTITY_QUAT: Quat = { w: 1, x: 0, y: 0, z: 0 }
+
+export function quatMul(a: Quat, b: Quat): Quat {
+  return {
+    w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+    x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+    y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+    z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+  }
+}
+
+export function quatFromAxisAngle(axis: Vec3, angle: number): Quat {
+  const s = Math.sin(angle / 2)
+  return { w: Math.cos(angle / 2), x: axis.x * s, y: axis.y * s, z: axis.z * s }
+}
+
+function quatNormalize(q: Quat): Quat {
+  const n = Math.sqrt(q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z) || 1
+  return { w: q.w / n, x: q.x / n, y: q.y / n, z: q.z / n }
+}
+
+// Integrate body-frame angular velocity omega over dt.
+export function integrateAttitude(q: Quat, omega: Vec3, dt: number): Quat {
+  const rate = len(omega)
+  if (rate === 0) return q
+  const dq = quatFromAxisAngle(scale(omega, 1 / rate), rate * dt)
+  return quatNormalize(quatMul(q, dq))
+}
 
 // Ship thrust axis is local +Z.
 export function quatRotate(q: Quat, v: Vec3): Vec3 {

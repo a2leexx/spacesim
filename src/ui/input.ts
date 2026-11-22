@@ -1,0 +1,79 @@
+export interface Command {
+  pitch: number
+  yaw: number
+  roll: number
+  throttleUp: boolean
+  throttleDown: boolean
+  engine: boolean
+  warp: number // edge: -1 / 0 / +1
+  killRot: boolean // edge
+  map: boolean // edge
+}
+
+export function defaultCommand(): Command {
+  return {
+    pitch: 0,
+    yaw: 0,
+    roll: 0,
+    throttleUp: false,
+    throttleDown: false,
+    engine: false,
+    warp: 0,
+    killRot: false,
+    map: false,
+  }
+}
+
+export function mapKeys(pressed: Set<string>) {
+  return {
+    pitch: (pressed.has('KeyW') ? 1 : 0) - (pressed.has('KeyS') ? 1 : 0),
+    yaw: (pressed.has('KeyD') ? 1 : 0) - (pressed.has('KeyA') ? 1 : 0),
+    roll: (pressed.has('KeyE') ? 1 : 0) - (pressed.has('KeyQ') ? 1 : 0),
+    throttleUp: pressed.has('ShiftLeft') || pressed.has('ShiftRight'),
+    throttleDown: pressed.has('ControlLeft') || pressed.has('ControlRight'),
+    engine: pressed.has('Space'),
+  }
+}
+
+export class Input {
+  command = defaultCommand()
+  private pressed = new Set<string>()
+
+  attach(target: Window = window): void {
+    target.addEventListener('keydown', this.onKeyDown)
+    target.addEventListener('keyup', this.onKeyUp)
+  }
+
+  detach(target: Window = window): void {
+    target.removeEventListener('keydown', this.onKeyDown)
+    target.removeEventListener('keyup', this.onKeyUp)
+  }
+
+  private onKeyDown = (e: KeyboardEvent): void => {
+    this.pressed.add(e.code)
+    if (e.code === 'Period') this.command.warp = 1
+    if (e.code === 'Comma') this.command.warp = -1
+    if (e.code === 'KeyX') this.command.killRot = true
+    if (e.code === 'KeyM') this.command.map = true
+    if (e.code === 'Space') e.preventDefault()
+  }
+
+  private onKeyUp = (e: KeyboardEvent): void => {
+    this.pressed.delete(e.code)
+  }
+
+  consume(): Command {
+    const c = mapKeys(this.pressed)
+    this.command.pitch = c.pitch
+    this.command.yaw = c.yaw
+    this.command.roll = c.roll
+    this.command.throttleUp = c.throttleUp
+    this.command.throttleDown = c.throttleDown
+    this.command.engine = c.engine
+    const out = { ...this.command }
+    this.command.warp = 0
+    this.command.killRot = false
+    this.command.map = false
+    return out
+  }
+}
