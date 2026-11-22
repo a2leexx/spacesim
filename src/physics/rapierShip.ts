@@ -7,6 +7,7 @@ const TERRAIN_AMP = 300 // metres
 const PAD_RADIUS = 40 // flat spawn pad radius
 export const SHIP_HALF_HEIGHT = 3
 const RECENTER_DIST = 10000
+const RESET_SPEED = 300 // KSP-style: transfer local speed into the frame above this
 
 function hash2(ix: number, iz: number, seed: number): number {
   let n = (Math.imul(ix, 374761393) + Math.imul(iz, 668265263) + Math.imul(seed, 1013904223)) | 0
@@ -64,6 +65,7 @@ export class RapierShip {
   private world: RAPIER.World
   private body: RAPIER.RigidBody
   private origin: Vec3 = v3(0, 0, 0)
+  private frameVel: Vec3 = v3(0, 0, 0)
   private params: ShipState
   private groundCollider: RAPIER.Collider | null = null
   private groundLocal: Vec3 = v3(0, 0, 0)
@@ -97,9 +99,10 @@ export class RapierShip {
 
   seed(state: ShipState): void {
     this.origin = state.r
+    this.frameVel = state.v // frame carries the inertial velocity; local velocity starts at 0
     this.params = { ...state }
     this.body.setTranslation({ x: 0, y: 0, z: 0 }, true)
-    this.body.setLinvel({ x: state.v.x, y: state.v.y, z: state.v.z }, true)
+    this.body.setLinvel({ x: 0, y: 0, z: 0 }, true)
     this.body.setRotation(
       { x: state.attitude.x, y: state.attitude.y, z: state.attitude.z, w: state.attitude.w },
       true,
@@ -148,6 +151,16 @@ export class RapierShip {
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true)
     this.world.step()
     this.recenter()
+    this.resetVelocityFrame()
+  }
+
+  // KSP-style velocity floating origin: keep the Rapier-local speed small so the
+  // engine's velocity cap never bites; the accumulated speed lives in frameVel.
+  private resetVelocityFrame(): void {
+    const lv = this.body.linvel()
+    if (Math.hypot(lv.x, lv.y, lv.z) <= RESET_SPEED) return
+    this.frameVel = add(this.frameVel, v3(lv.x, lv.y, lv.z))
+    this.body.setLinvel({ x: 0, y: 0, z: 0 }, true)
   }
 
   private recenter(): void {
@@ -174,7 +187,7 @@ export class RapierShip {
     return {
       ...this.params,
       r: add(this.origin, v3(t.x, t.y, t.z)),
-      v: v3(lv.x, lv.y, lv.z),
+      v: add(this.frameVel, v3(lv.x, lv.y, lv.z)),
       attitude: { w: rot.w, x: rot.x, y: rot.y, z: rot.z },
       omega: v3(av.x, av.y, av.z),
     }

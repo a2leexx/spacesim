@@ -18,7 +18,9 @@ import { computeHud, type HudValues } from './ui/hud'
 import type { SceneManager } from './render/scene'
 
 const ATTITUDE_RATE = 1.0 // rad/s at full deflection
-const SURFACE_ALT = 50000 // Rapier active below this altitude over a planet/moon
+// Rapier owns the ship at x1 within a body's vicinity (velocity floating origin
+// keeps local speed small). Far cruise uses the float64 integrator (f32-safe).
+const SURFACE_ALT = 1e6
 
 function nextWarpStep(current: number, dir: number): number {
   let i = WARP_STEPS.indexOf(current)

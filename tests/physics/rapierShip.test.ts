@@ -90,4 +90,14 @@ describe('RapierShip', () => {
     expect(st.r.y).toBeGreaterThanOrEqual(2.9)
     expect(Math.abs(st.v.y)).toBeLessThan(0.5)
   })
+
+  it('velocity floating origin: sustained thrust exceeds the engine velocity cap', () => {
+    const rs = new RapierShip(1000)
+    rs.seed(shipState(v3(0, 1000, 0), v3(0, 0, 0)))
+    for (let i = 0; i < 1000; i++) {
+      rs.step(0.05, v3(0, 20, 0), 0, IDENTITY) // 50 s * 20 m/s^2 ≈ 1000 m/s
+    }
+    expect(rs.state().v.y).toBeGreaterThan(400)
+    expect(rs.state().v.y).toBeCloseTo(1000, -2)
+  })
 })
