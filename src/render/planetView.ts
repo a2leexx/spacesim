@@ -42,16 +42,17 @@ export class PlanetView {
     this.sphere.position.set(local.x, local.y, local.z)
     this.sphere.scale.setScalar(body.radius)
 
-    const alt = len(game.ship.r) - body.radius
+    const shipRel = sub(game.ship.r, planetPos) // planet-centered ship position
+    const alt = len(shipRel) - body.radius
     if (alt < NEAR_ALT) {
       if (!this.terrain || this.terrainBody !== body) {
         if (this.terrain) this.scene.remove(this.terrain)
         this.terrain = this.buildTerrain(body)
         this.terrainBody = body
       }
-      const radial = norm(game.ship.r)
+      const radial = norm(shipRel)
       // surface point relative to ship (planetPos cancels against origin)
-      const surfaceLocal = sub(scale(radial, body.radius), game.ship.r)
+      const surfaceLocal = sub(scale(radial, body.radius), shipRel)
       this.terrain.position.set(surfaceLocal.x, surfaceLocal.y, surfaceLocal.z)
       this.terrain.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(radial.x, radial.y, radial.z))
       this.terrain.visible = true

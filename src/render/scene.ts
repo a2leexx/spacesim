@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { add, sub, norm } from '../sim/vec3'
+import { sub, norm } from '../sim/vec3'
 import { bodyPosition } from '../sim/world'
 import type { Game } from '../game'
 import { PlanetView } from './planetView'
@@ -37,7 +37,7 @@ export class SceneManager {
     this.controls.minDistance = 5
     this.controls.maxDistance = 1e9
 
-    this.scene.add(new THREE.AmbientLight(0xffffff, 0.25))
+    this.scene.add(new THREE.AmbientLight(0xffffff, 0.7))
     this.sun = new THREE.DirectionalLight(0xffffff, 2.0)
     this.scene.add(this.sun)
     this.scene.add(this.sun.target)
@@ -57,8 +57,8 @@ export class SceneManager {
 
   render(game: Game): void {
     const planetPos = bodyPosition(game.fullWorld, game.central.id, game.time)
-    const shipWorld = add(planetPos, game.ship.r)
-    const origin = shipWorld // floating origin: ship at local (0,0,0)
+    const shipWorld = game.ship.r // already inertial; floating origin at the ship
+    const origin = shipWorld
 
     this.planetView.update(game, planetPos, origin)
     this.shipView.update(game.ship, shipWorld, origin)
