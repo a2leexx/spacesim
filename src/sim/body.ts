@@ -1,0 +1,48 @@
+import { add, type Vec3 } from './vec3'
+import { propagate, type Elements } from './kepler'
+
+export interface Orbit {
+  a: number
+  e: number
+  i: number
+  phase0: number // true anomaly at epoch
+}
+
+export interface Atmosphere {
+  rho0: number // sea-level density
+  H: number // scale height
+  top: number // upper boundary (above this, density = 0)
+}
+
+export type BodyKind = 'star' | 'planet' | 'moon'
+
+export interface Body {
+  id: string
+  name: string
+  kind: BodyKind
+  mu: number
+  radius: number
+  parent: string | null
+  orbit: Orbit | null
+  spin: number
+  atmosphere: Atmosphere | null
+  position?: Vec3 // fixed position for root bodies (stars)
+}
+
+export function orbitPosition(orbit: Orbit, parentMu: number, t: number): Vec3 {
+  const el: Elements = {
+    a: orbit.a,
+    e: orbit.e,
+    i: orbit.i,
+    Omega: 0,
+    omega: 0,
+    nu: orbit.phase0,
+    mu: parentMu,
+  }
+  return propagate(el, t).r
+}
+
+export function positionAt(body: Body, parentMu: number, parentPos: Vec3, t: number): Vec3 {
+  if (!body.orbit) return parentPos
+  return add(parentPos, orbitPosition(body.orbit, parentMu, t))
+}

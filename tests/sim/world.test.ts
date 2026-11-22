@@ -1,0 +1,59 @@
+import { describe, it, expect } from 'vitest'
+import { v3, add, sub, dot, norm, len, dist, type Vec3 } from '../../src/sim/vec3'
+import { meanMotion } from '../../src/sim/kepler'
+import { positionAt } from '../../src/sim/body'
+import { bodyPosition, dominantBody } from '../../src/sim/world'
+import { accelerationAt } from '../../src/sim/gravity'
+import { createM1World } from '../../src/content/world'
+
+function expectVecClose(actual: Vec3, expected: Vec3, relTol: number) {
+  const err = len(sub(actual, expected)) / Math.max(len(expected), 1)
+  expect(err).toBeLessThan(relTol)
+}
+
+describe('positionAt', () => {
+  it('circular orbit returns to start after one period', () => {
+    const w = createM1World()
+    const planet = w.byId.get('1a')!
+    const star = w.byId.get('star1')!
+    const T = (2 * Math.PI) / meanMotion(star.mu, planet.orbit!.a)
+    const origin = v3(0, 0, 0)
+    const start = positionAt(planet, star.mu, origin, 0)
+    const after = positionAt(planet, star.mu, origin, T)
+    expectVecClose(after, start, 1e-6)
+    expect(len(start)).toBeCloseTo(planet.orbit!.a, -3)
+  })
+})
+
+describe('accelerationAt', () => {
+  it('at 1a surface the toward-center component ≈ surface g', () => {
+    const w = createM1World()
+    const R = 6.371e5
+    const planetPos = bodyPosition(w, '1a', 0)
+    const P = add(planetPos, v3(0, R, 0)) // perpendicular to star direction
+    const acc = accelerationAt(w, P, 0)
+    const g = 3.986e12 / (R * R)
+    const towardCenter = norm(sub(planetPos, P))
+    expect(dot(acc, towardCenter)).toBeCloseTo(g, 0)
+    expect(len(acc)).toBeGreaterThan(g * 0.99)
+  })
+})
+
+describe('dominantBody', () => {
+  it('near 1a surface = 1a; far from all = Star 1', () => {
+    const w = createM1World()
+    const R = 6.371e5
+    const P = add(bodyPosition(w, '1a', 0), v3(0, R, 0))
+    expect(dominantBody(w, P, 0).id).toBe('1a')
+    expect(dominantBody(w, v3(5e10, 0, 0), 0).id).toBe('star1')
+  })
+})
+
+describe('bodyPosition', () => {
+  it('star is fixed at its position; planet orbits it', () => {
+    const w = createM1World()
+    expectVecClose(bodyPosition(w, 'star1', 12345), v3(0, 0, 0), 1e-12)
+    const p = bodyPosition(w, '1a', 0)
+    expect(dist(p, v3(0, 0, 0))).toBeCloseTo(1.496e10, -3)
+  })
+})
