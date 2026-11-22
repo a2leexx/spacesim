@@ -1,5 +1,6 @@
 import { v3, dist, type Vec3 } from './vec3'
 import { positionAt, type Body } from './body'
+import { propagate, type Elements } from './kepler'
 
 export interface World {
   bodies: Body[]
@@ -16,6 +17,22 @@ export function bodyPosition(world: World, id: string, t: number): Vec3 {
   if (b.parent === null) return b.position ?? v3(0, 0, 0)
   const parent = world.byId.get(b.parent)!
   return positionAt(b, parent.mu, bodyPosition(world, b.parent, t), t)
+}
+
+export function bodyVelocity(world: World, id: string, t: number): Vec3 {
+  const b = world.byId.get(id)!
+  if (b.parent === null || !b.orbit) return v3(0, 0, 0)
+  const parent = world.byId.get(b.parent)!
+  const el: Elements = {
+    a: b.orbit.a,
+    e: b.orbit.e,
+    i: b.orbit.i,
+    Omega: 0,
+    omega: 0,
+    nu: b.orbit.phase0,
+    mu: parent.mu,
+  }
+  return propagate(el, t).v
 }
 
 export function dominantBody(world: World, r: Vec3, t: number): Body {

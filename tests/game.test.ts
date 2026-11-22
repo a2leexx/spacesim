@@ -1,10 +1,11 @@
 import { describe, it, expect, beforeAll } from 'vitest'
 import RAPIER from '@dimforge/rapier3d-compat'
-import { v3, len } from '../src/sim/vec3'
+import { v3, len, sub, add } from '../src/sim/vec3'
 import { mapKeys } from '../src/ui/input'
 import { computeHud } from '../src/ui/hud'
 import { Game } from '../src/game'
 import { createM1World } from '../src/content/world'
+import { bodyPosition, bodyVelocity } from '../src/sim/world'
 
 const MU = 3.986e12
 const R = 6.371e5
@@ -51,27 +52,37 @@ describe('computeHud', () => {
 })
 
 describe('Game', () => {
-  it('spawns the ship on the pad', () => {
+  const altitude = (g: Game) =>
+    len(sub(g.ship.r, bodyPosition(g.fullWorld, g.central.id, g.time))) - g.central.radius
+
+  const setOrbit = (g: Game, alt: number) => {
+    const pp = bodyPosition(g.fullWorld, '1a', 0)
+    const pv = bodyVelocity(g.fullWorld, '1a', 0)
+    const r = R + alt
+    g.ship.r = add(pp, v3(r, 0, 0))
+    g.ship.v = add(pv, v3(0, Math.sqrt(MU / r), 0))
+  }
+
+  it('spawns co-moving with the planet on the pad', () => {
     const g = new Game(createM1World())
     expect(g.ship.r.y).toBeCloseTo(R + 3, 0)
+    expect(len(g.ship.v)).toBeCloseTo(Math.sqrt(1.327e20 / 1.496e10), -2)
     expect(g.warp).toBe(1)
     expect(g.view).toBe('flight')
   })
 
-  it('launch: engine + throttle raises the ship', () => {
+  it('launch: engine + throttle raises altitude over the planet', () => {
     const g = new Game(createM1World())
-    const y0 = g.ship.r.y
+    const alt0 = altitude(g)
     g.command.engine = true
     g.ship.throttle = 1
     for (let i = 0; i < 20; i++) g.frame(0.05)
-    expect(g.ship.r.y).toBeGreaterThan(y0)
+    expect(altitude(g)).toBeGreaterThan(alt0)
   })
 
   it('warp > 1 integrates and advances sim time by dtReal*warp', () => {
     const g = new Game(createM1World())
-    const r = R + 200e3
-    g.ship.r = v3(r, 0, 0)
-    g.ship.v = v3(0, Math.sqrt(MU / r), 0)
+    setOrbit(g, 200e3)
     g.command.warp = 1 // warp up edge
     g.frame(0.1)
     expect(g.warp).toBe(2)
@@ -80,9 +91,7 @@ describe('Game', () => {
 
   it('under thrust the warp is clamped to 1', () => {
     const g = new Game(createM1World())
-    const r = R + 200e3
-    g.ship.r = v3(r, 0, 0)
-    g.ship.v = v3(0, Math.sqrt(MU / r), 0)
+    setOrbit(g, 200e3)
     g.requestedWarp = 10000
     g.command.engine = true
     g.ship.throttle = 1
@@ -90,18 +99,16 @@ describe('Game', () => {
     expect(g.warp).toBe(1)
   })
 
-  it('exiting warp seeds Rapier without a position jump', () => {
+  it('warp change keeps altitude continuous', () => {
     const g = new Game(createM1World())
-    const r = R + 200e3
-    g.ship.r = v3(r, 0, 0)
-    g.ship.v = v3(0, Math.sqrt(MU / r), 0)
+    setOrbit(g, 200e3)
     g.command.warp = 1
     g.frame(0.1) // enter warp 2
-    const before = g.ship.r
+    const altBefore = altitude(g)
     g.requestedWarp = 1
     g.command.warp = 0
-    g.frame(0.1) // exit to warp 1
+    g.frame(0.1) // back to warp 1
     expect(g.warp).toBe(1)
-    expect(len(g.ship.r)).toBeCloseTo(len(before), -3)
+    expect(altitude(g)).toBeCloseTo(altBefore, -3)
   })
 })

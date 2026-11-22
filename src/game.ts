@@ -1,20 +1,23 @@
-import { v3, add, scale, len, norm } from './sim/vec3'
-import { createWorld, type World } from './sim/world'
+import { v3, add, sub, scale, len, norm } from './sim/vec3'
+import {
+  createWorld,
+  bodyPosition,
+  bodyVelocity,
+  dominantBody,
+  type World,
+} from './sim/world'
 import { accelerationAt } from './sim/gravity'
 import { dragAccel } from './sim/atmosphere'
 import { integrate } from './sim/integrator'
 import { clampWarp, WARP_STEPS } from './sim/timewarp'
-import {
-  integrateAttitude,
-  quatFromAxisAngle,
-  type ShipState,
-} from './sim/ship'
+import { integrateAttitude, quatFromAxisAngle, type ShipState } from './sim/ship'
 import type { Body } from './sim/body'
 import { RapierShip, SHIP_HALF_HEIGHT } from './physics/rapierShip'
 import { defaultCommand, type Command } from './ui/input'
 import type { SceneManager } from './render/scene'
 
 const ATTITUDE_RATE = 1.0 // rad/s at full deflection
+const SURFACE_ALT = 50000 // Rapier active below this altitude over a planet/moon
 
 function nextWarpStep(current: number, dir: number): number {
   let i = WARP_STEPS.indexOf(current)
@@ -23,41 +26,53 @@ function nextWarpStep(current: number, dir: number): number {
   return WARP_STEPS[i]
 }
 
+// Ship state is stored in the inertial world frame. Near a surface at x1 the
+// ship is handed to Rapier in a planet-centered co-moving local frame; in cruise
+// (or on warp) it is propagated by float64 leapfrog in the summed field.
 export class Game {
   readonly fullWorld: World
-  readonly central: Body
+  central: Body
   private dynWorld: World
   private rapier: RapierShip
+  private rapierActive = false
+  private rapierCentralId: string
   ship: ShipState
   time = 0
   warp = 1
   requestedWarp = 1
   view: 'flight' | 'map' = 'flight'
   command: Command = defaultCommand()
+  target: Body | null = null
   private scene: SceneManager | null
 
-  // M1 ruling: planet-centered dynamics (central body fixed at origin).
-  // Full moving-body inertial transfers arrive with M2.
   constructor(world: World, scene: SceneManager | null = null) {
     this.fullWorld = world
     this.scene = scene
     this.central = world.byId.get('1a')!
-    this.dynWorld = createWorld([
-      { ...this.central, parent: null, orbit: null, position: v3(0, 0, 0) },
-    ])
+    this.rapierCentralId = this.central.id
+    this.dynWorld = this.makeDynWorld(this.central)
     this.rapier = new RapierShip(1000)
+
+    const planetPos = bodyPosition(world, this.central.id, 0)
+    const planetVel = bodyVelocity(world, this.central.id, 0)
+    const localR = v3(0, this.central.radius + SHIP_HALF_HEIGHT, 0)
     this.ship = {
-      r: v3(0, this.central.radius + SHIP_HALF_HEIGHT, 0),
-      v: v3(0, 0, 0),
-      attitude: quatFromAxisAngle(v3(1, 0, 0), -Math.PI / 2), // thrust (+Z) points up (+Y)
+      r: add(planetPos, localR),
+      v: planetVel,
+      attitude: quatFromAxisAngle(v3(1, 0, 0), -Math.PI / 2), // thrust (+Z) up (+Y)
       omega: v3(0, 0, 0),
       throttle: 0,
       thrustAccel: 30,
       mass: 1000,
       dragCoef: 0.01,
     }
-    this.rapier.seed(this.ship)
+    this.rapier.seed({ ...this.ship, r: localR, v: v3(0, 0, 0) })
     this.rapier.buildGround(this.central, v3(0, this.central.radius, 0))
+    this.rapierActive = true
+  }
+
+  private makeDynWorld(b: Body): World {
+    return createWorld([{ ...b, parent: null, orbit: null, position: v3(0, 0, 0) }])
   }
 
   frame(dtReal: number): void {
@@ -73,36 +88,51 @@ export class Game {
       : v3(cmd.pitch * ATTITUDE_RATE, cmd.yaw * ATTITUDE_RATE, cmd.roll * ATTITUDE_RATE)
     this.ship.attitude = integrateAttitude(this.ship.attitude, omega, dtReal)
 
-    const alt = len(this.ship.r) - this.central.radius
+    const dom = dominantBody(this.fullWorld, this.ship.r, this.time)
+    this.central = dom
+    const planetPos = bodyPosition(this.fullWorld, dom.id, this.time)
+    const planetVel = bodyVelocity(this.fullWorld, dom.id, this.time)
+    const alt = len(sub(this.ship.r, planetPos)) - dom.radius
     const underThrust = cmd.engine && this.ship.throttle > 0
     const warp = clampWarp(this.requestedWarp, alt, underThrust)
-    const prevWarp = this.warp
+    const useRapier = warp === 1 && dom.kind !== 'star' && alt < SURFACE_ALT
 
-    if (warp > 1) {
+    if (useRapier) {
+      if (!this.rapierActive || this.rapierCentralId !== dom.id) {
+        this.dynWorld = this.makeDynWorld(dom)
+        const lr = sub(this.ship.r, planetPos)
+        const lv = sub(this.ship.v, planetVel)
+        this.rapier.seed({ ...this.ship, r: lr, v: lv })
+        this.rapier.buildGround(dom, scale(norm(lr), dom.radius))
+        this.rapierActive = true
+        this.rapierCentralId = dom.id
+      }
+      const cur = this.rapier.state()
+      const localAlt = len(cur.r) - dom.radius
+      const g = accelerationAt(this.dynWorld, cur.r, this.time)
+      const drag = dragAccel(dom.atmosphere, localAlt, cur.v, this.ship.dragCoef)
+      const accelWorld = add(g, drag)
+      const thrustAccel = (cmd.engine ? this.ship.throttle : 0) * this.ship.thrustAccel
+      this.rapier.step(dtReal, accelWorld, thrustAccel, this.ship.attitude)
+      const st = this.rapier.state()
+      this.time += dtReal
+      const ppNew = bodyPosition(this.fullWorld, dom.id, this.time)
+      const pvNew = bodyVelocity(this.fullWorld, dom.id, this.time)
+      this.ship.r = add(ppNew, st.r)
+      this.ship.v = add(pvNew, st.v)
+      this.ship.attitude = st.attitude
+    } else {
+      this.rapierActive = false
+      const effThrottle = warp === 1 && cmd.engine ? this.ship.throttle : 0
       const res = integrate(
-        this.dynWorld,
-        { ...this.ship, throttle: 0 },
+        this.fullWorld,
+        { ...this.ship, throttle: effThrottle },
         this.time,
         this.time + dtReal * warp,
       )
       this.ship.r = res.r
       this.ship.v = res.v
       this.time = res.t
-    } else {
-      if (prevWarp > 1) {
-        this.rapier.seed(this.ship)
-        this.rapier.buildGround(this.central, scale(norm(this.ship.r), this.central.radius))
-      }
-      const g = accelerationAt(this.dynWorld, this.ship.r, this.time)
-      const drag = dragAccel(this.central.atmosphere, alt, this.ship.v, this.ship.dragCoef)
-      const accelWorld = add(g, drag)
-      const thrustAccel = (cmd.engine ? this.ship.throttle : 0) * this.ship.thrustAccel
-      this.rapier.step(dtReal, accelWorld, thrustAccel, this.ship.attitude)
-      const st = this.rapier.state()
-      this.ship.r = st.r
-      this.ship.v = st.v
-      this.ship.attitude = st.attitude
-      this.time += dtReal
     }
 
     this.warp = warp

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { v3, add, sub, dot, norm, len, dist, type Vec3 } from '../../src/sim/vec3'
 import { meanMotion } from '../../src/sim/kepler'
 import { positionAt } from '../../src/sim/body'
-import { bodyPosition, dominantBody } from '../../src/sim/world'
+import { bodyPosition, bodyVelocity, dominantBody } from '../../src/sim/world'
 import { accelerationAt } from '../../src/sim/gravity'
 import { createM1World } from '../../src/content/world'
 
@@ -55,5 +55,18 @@ describe('bodyPosition', () => {
     expectVecClose(bodyPosition(w, 'star1', 12345), v3(0, 0, 0), 1e-12)
     const p = bodyPosition(w, '1a', 0)
     expect(dist(p, v3(0, 0, 0))).toBeCloseTo(1.496e10, -3)
+  })
+})
+
+describe('bodyVelocity', () => {
+  it('star velocity is zero; planet velocity is tangential orbital speed', () => {
+    const w = createM1World()
+    expect(len(bodyVelocity(w, 'star1', 0))).toBe(0)
+    const v = bodyVelocity(w, '1a', 0)
+    const expected = Math.sqrt(1.327e20 / 1.496e10)
+    expect(len(v)).toBeCloseTo(expected, -2)
+    // at t=0 planet at (a,0,0), prograde velocity along +Y
+    expect(v.y).toBeGreaterThan(0)
+    expect(Math.abs(v.x)).toBeLessThan(1)
   })
 })

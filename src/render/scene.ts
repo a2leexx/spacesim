@@ -5,6 +5,7 @@ import type { Game } from '../game'
 import { PlanetView } from './planetView'
 import { ShipView } from './shipView'
 import { Skybox } from './skybox'
+import { OrbitLine } from './orbitLine'
 
 export class SceneManager {
   private renderer: THREE.WebGLRenderer
@@ -14,6 +15,7 @@ export class SceneManager {
   private planetView: PlanetView
   private shipView: ShipView
   private skybox: Skybox
+  private orbitLine: OrbitLine | null = null
 
   constructor(container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true })
@@ -51,6 +53,8 @@ export class SceneManager {
     this.planetView.update(game, planetPos, origin)
     this.shipView.update(game.ship, shipWorld, origin)
     this.skybox.update()
+    if (!this.orbitLine) this.orbitLine = new OrbitLine(this.scene, game.fullWorld)
+    this.orbitLine.update(game, origin)
 
     const starPos = bodyPosition(game.fullWorld, 'star1', game.time)
     const sunDir = norm(sub(shipWorld, starPos))

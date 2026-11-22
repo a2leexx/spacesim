@@ -1,9 +1,12 @@
 import RAPIER from '@dimforge/rapier3d-compat'
 import { Game } from './game'
-import { createM1World } from './content/world'
+import { createHomeWorld } from './content/world'
 import { SceneManager } from './render/scene'
 import { Input } from './ui/input'
 import { Hud, computeHud } from './ui/hud'
+import { MapView } from './ui/map'
+import { dist } from './sim/vec3'
+import { bodyPosition } from './sim/world'
 
 async function boot(): Promise<void> {
   await RAPIER.init()
@@ -14,7 +17,8 @@ async function boot(): Promise<void> {
     '<div id="help">W/S pitch · A/D yaw · Q/E roll · Shift/Ctrl throttle · Space engine · &lt;/&gt; warp · X kill-rot · M map</div>'
 
   const scene = new SceneManager(document.querySelector<HTMLDivElement>('#view')!)
-  const game = new Game(createM1World(), scene)
+  const game = new Game(createHomeWorld(), scene)
+  const map = new MapView(app)
   const input = new Input()
   input.attach()
   const hud = new Hud(document.querySelector<HTMLPreElement>('#hud')!)
@@ -25,8 +29,19 @@ async function boot(): Promise<void> {
     last = now
     game.command = input.consume()
     game.frame(dt)
+
     const h = computeHud(game.ship.r, game.ship.v, game.central.mu, game.central.radius)
-    hud.update(h, game.warp, game.central.name)
+    let targetLine = ''
+    if (game.target) {
+      const tp = bodyPosition(game.fullWorld, game.target.id, game.time)
+      const d = dist(game.ship.r, tp)
+      targetLine = `target: ${game.target.name}   dist: ${(d / 1.496e10).toFixed(3)} AU`
+    }
+    hud.update(h, game.warp, game.central.name, targetLine)
+
+    map.setVisible(game.view === 'map')
+    if (game.view === 'map') map.update(game)
+
     requestAnimationFrame(loop)
   }
   requestAnimationFrame(loop)
