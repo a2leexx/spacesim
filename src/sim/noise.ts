@@ -1,7 +1,7 @@
 import { v3, sub, scale, len, type Vec3 } from './vec3'
 import type { Body } from './body'
 
-export const PAD_RADIUS = 40
+export const PAD_RADIUS = 500
 const AMP = 300
 const FREQ = 1 / 1500
 const OCTAVES = 4

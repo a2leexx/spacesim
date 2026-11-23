@@ -43,6 +43,12 @@ describe('surfaceHeight', () => {
     expect(surfaceHeight(body, p)).toBe(surfaceHeight(body, p))
   })
   it('exports PAD_RADIUS', () => {
-    expect(PAD_RADIUS).toBe(40)
+    expect(PAD_RADIUS).toBe(500)
+  })
+
+  it('spawn pad blends gently into terrain (no cliff ring)', () => {
+    // 100 m from the pad center the height must stay small, not jump to full amplitude
+    const h = surfaceHeight(body, v3(100, body.radius, 0))
+    expect(Math.abs(h)).toBeLessThan(50)
   })
 })
