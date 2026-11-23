@@ -6,6 +6,7 @@ import { computeHud } from '../src/ui/hud'
 import { Game } from '../src/game'
 import { createM1World } from '../src/content/world'
 import { bodyPosition, bodyVelocity } from '../src/sim/world'
+import { dragAccel } from '../src/sim/atmosphere'
 
 const MU = 3.986e12
 const R = 6.371e5
@@ -90,6 +91,12 @@ describe('Game', () => {
     g.command.fullThrottle = true
     g.frame(0.05)
     expect(g.ship.throttle).toBe(1)
+  })
+
+  it('atmosphere does not wall orbital acceleration: drag < thrust at 20 km / 2000 m/s', () => {
+    const g = new Game(createM1World())
+    const drag = dragAccel(g.central.atmosphere, 20e3, v3(2000, 0, 0), g.ship.dragCoef)
+    expect(len(drag)).toBeLessThan(g.ship.thrustAccel)
   })
 
   it('warp > 1 integrates and advances sim time by dtReal*warp', () => {

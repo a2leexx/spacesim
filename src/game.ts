@@ -67,7 +67,7 @@ export class Game {
       throttle: 0,
       thrustAccel: 30,
       mass: 1000,
-      dragCoef: 0.01,
+      dragCoef: 0.0005, // Cd*A/m; higher values make the atmosphere a wall below orbit speed
     }
     this.rapier.seed({ ...this.ship, r: localR, v: v3(0, 0, 0) })
     this.rapier.buildGround(this.central, v3(0, this.central.radius, 0))
