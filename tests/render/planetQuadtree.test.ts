@@ -28,7 +28,7 @@ describe('cubeToSphere', () => {
 describe('selectNodes', () => {
   it('splits near the ship, stays coarse far away', () => {
     const shipDir = cubeToSphere(0, 0.5, 0.5)
-    const leaves = selectNodes(shipDir, R, 18, 2.5)
+    const leaves = selectNodes(scale(shipDir, R), R, 18, 2.5)
     const near = leaves.filter((n) => len(sub(nodeDir(n), shipDir)) * R < 2000)
     const far = leaves.filter((n) => len(sub(nodeDir(n), shipDir)) * R > R)
     expect(Math.max(...near.map((n) => n.depth))).toBeGreaterThan(
@@ -37,16 +37,26 @@ describe('selectNodes', () => {
   })
 
   it('is 2:1 balanced (neighbour depth diff <= 1)', () => {
-    const leaves = selectNodes(cubeToSphere(0, 0.5, 0.5), R, 18, 2.5)
+    const leaves = selectNodes(scale(cubeToSphere(0, 0.5, 0.5), R), R, 18, 2.5)
     for (const n of leaves)
       for (const d of neighborDepths(n, leaves))
         expect(Math.abs(d - n.depth)).toBeLessThanOrEqual(1)
   })
 
   it('covers the globe with bounded node count', () => {
-    const leaves = selectNodes(cubeToSphere(0, 0.5, 0.5), R, 18, 2.5)
+    const leaves = selectNodes(scale(cubeToSphere(0, 0.5, 0.5), R), R, 18, 2.5)
     expect(leaves.length).toBeGreaterThan(6)
     expect(leaves.length).toBeLessThan(2000)
+  })
+
+  it('coarsens with altitude: fewer leaves and lower max depth when climbing', () => {
+    const dir = cubeToSphere(0, 0.5, 0.5)
+    const ground = selectNodes(scale(dir, R), R, 18, 2.5)
+    const orbit = selectNodes(scale(dir, R + 500e3), R, 18, 2.5)
+    expect(orbit.length).toBeLessThan(ground.length)
+    expect(Math.max(...orbit.map((n) => n.depth))).toBeLessThan(
+      Math.max(...ground.map((n) => n.depth)),
+    )
   })
 })
 

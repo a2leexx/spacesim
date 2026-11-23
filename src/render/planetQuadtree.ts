@@ -107,10 +107,14 @@ function children(n: QNode): QNode[] {
   ]
 }
 
-export function selectNodes(shipDir: Vec3, radius: number, maxDepth: number, splitK: number): QNode[] {
+// shipPos is the ship's planet-centered position (includes altitude). LOD uses
+// 3D distance to the node center so detail coarsens as the ship climbs — using
+// surface distance from the sub-ship point would keep max detail under the ship
+// at any altitude and render metre cells from orbit.
+export function selectNodes(shipPos: Vec3, radius: number, maxDepth: number, splitK: number): QNode[] {
   let leaves: QNode[] = []
   const split = (n: QNode): void => {
-    const dist = len(sub(shipDir, nodeDir(n))) * radius
+    const dist = len(sub(shipPos, scale(nodeDir(n), radius)))
     if (n.depth < maxDepth && dist < splitK * nodeSize(n, radius)) {
       for (const c of children(n)) split(c)
     } else {
@@ -252,8 +256,8 @@ export class PlanetQuadtree {
   update(game: Game, planetPos: Vec3, origin: Vec3): void {
     const body = game.central
     const radius = body.radius
-    const shipDir = norm(sub(game.ship.r, planetPos))
-    const leaves = selectNodes(shipDir, radius, MAX_DEPTH, SPLIT_K)
+    const shipPos = sub(game.ship.r, planetPos)
+    const leaves = selectNodes(shipPos, radius, MAX_DEPTH, SPLIT_K)
     const offset = sub(planetPos, origin)
     const active = new Set<string>()
     for (const n of leaves) {
