@@ -190,4 +190,9 @@ export class RapierShip {
       omega: v3(av.x, av.y, av.z),
     }
   }
+
+  // Planet-centered point the ground patch is currently centered on.
+  groundCenter(): Vec3 {
+    return add(this.origin, this.groundLocal)
+  }
 }

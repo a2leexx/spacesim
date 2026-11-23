@@ -124,6 +124,13 @@ export class Game {
       this.ship.r = add(ppNew, st.r)
       this.ship.v = add(pvNew, st.v)
       this.ship.attitude = st.attitude
+      // The 200 m ground patch is local; recenter it under the ship when it
+      // travels laterally, otherwise sideways flight leaves the patch and falls
+      // through. Rebuild well inside the patch half-span (100 m).
+      const surfaceNow = scale(norm(sub(this.ship.r, ppNew)), dom.radius)
+      if (len(sub(surfaceNow, this.rapier.groundCenter())) > 60) {
+        this.rapier.buildGround(dom, surfaceNow)
+      }
     } else {
       this.rapierActive = false
       const effThrottle = warp === 1 ? this.ship.throttle : 0
