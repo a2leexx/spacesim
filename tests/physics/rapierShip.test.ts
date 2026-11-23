@@ -100,4 +100,15 @@ describe('RapierShip', () => {
     expect(rs.state().v.y).toBeGreaterThan(400)
     expect(rs.state().v.y).toBeCloseTo(1000, -2)
   })
+
+  it('velocity floating origin: position advances at true speed, not residual', () => {
+    const rs = new RapierShip(1000)
+    rs.seed(shipState(v3(0, 1000, 0), v3(0, 0, 0)))
+    for (let i = 0; i < 1000; i++) {
+      rs.step(0.05, v3(0, 20, 0), 0, IDENTITY) // 50 s * 20 m/s^2
+    }
+    // distance = 0.5*a*t^2 = 25000 m; position must track true speed (~26000),
+    // not the 0..300 m/s residual sawtooth (~8500) it had before the frame fix.
+    expect(rs.state().r.y).toBeCloseTo(26000, -3)
+  })
 })

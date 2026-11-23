@@ -150,6 +150,19 @@ export class RapierShip {
     this.body.setRotation({ x: attitude.x, y: attitude.y, z: attitude.z, w: attitude.w }, true)
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true)
     this.world.step()
+    // The frame moves with the accumulated velocity: Rapier only integrates the
+    // small local linvel, so origin must carry frameVel*dt or position lags speed.
+    const frameShift = scale(this.frameVel, dt)
+    this.origin = add(this.origin, frameShift)
+    if (this.groundCollider) {
+      // ground is fixed in the planet frame, so it shifts opposite the origin
+      this.groundLocal = sub(this.groundLocal, frameShift)
+      this.groundCollider.setTranslation({
+        x: this.groundLocal.x,
+        y: this.groundLocal.y,
+        z: this.groundLocal.z,
+      })
+    }
     this.recenter()
     this.resetVelocityFrame()
   }
