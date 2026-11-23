@@ -1,64 +1,17 @@
 import RAPIER from '@dimforge/rapier3d-compat'
-import { v3, add, sub, scale, type Vec3 } from '../sim/vec3'
+import { v3, add, sub, scale, norm, cross, type Vec3 } from '../sim/vec3'
 import { quatRotate, type Quat, type ShipState } from '../sim/ship'
+import { surfaceHeight } from '../sim/noise'
 import type { Body } from '../sim/body'
 
-const TERRAIN_AMP = 300 // metres
-const PAD_RADIUS = 40 // flat spawn pad radius
 export const SHIP_HALF_HEIGHT = 3
 const RECENTER_DIST = 10000
 const RESET_SPEED = 300 // KSP-style: transfer local speed into the frame above this
 
-function hash2(ix: number, iz: number, seed: number): number {
-  let n = (Math.imul(ix, 374761393) + Math.imul(iz, 668265263) + Math.imul(seed, 1013904223)) | 0
-  n = Math.imul(n ^ (n >>> 13), 1274126177)
-  n = n ^ (n >>> 16)
-  return (n >>> 0) / 4294967296
-}
-
-function seedOf(id: string): number {
-  let h = 0
-  for (let i = 0; i < id.length; i++) h = (Math.imul(h, 31) + id.charCodeAt(i)) | 0
-  return h
-}
-
-const smooth = (t: number) => t * t * (3 - 2 * t)
-
-function valueNoise(x: number, z: number, seed: number): number {
-  const ix = Math.floor(x)
-  const iz = Math.floor(z)
-  const fx = smooth(x - ix)
-  const fz = smooth(z - iz)
-  const a = hash2(ix, iz, seed)
-  const b = hash2(ix + 1, iz, seed)
-  const c = hash2(ix, iz + 1, seed)
-  const d = hash2(ix + 1, iz + 1, seed)
-  const top = a + (b - a) * fx
-  const bot = c + (d - c) * fx
-  return (top + (bot - top) * fz) * 2 - 1 // [-1, 1]
-}
-
-function fbm(x: number, z: number, seed: number): number {
-  let sum = 0
-  let amp = 1
-  let freq = 1
-  let norm = 0
-  for (let o = 0; o < 3; o++) {
-    sum += amp * valueNoise(x * freq, z * freq, seed + o * 101)
-    norm += amp
-    amp *= 0.5
-    freq *= 2
-  }
-  return sum / norm
-}
-
-// Terrain height above mean surface (metres) at local surface coords (x, z).
+// Terrain height above mean surface (metres) at local pad-relative coords (x, z).
+// Samples the shared global field so physics ground and visual terrain agree.
 export function heightAt(body: Body, x: number, z: number): number {
-  const seed = seedOf(body.id)
-  let h = fbm(x * 0.002, z * 0.002, seed) * TERRAIN_AMP
-  const d = Math.hypot(x, z)
-  if (d < PAD_RADIUS) h *= smooth(d / PAD_RADIUS)
-  return h
+  return surfaceHeight(body, scale(norm(v3(x, body.radius, z)), body.radius))
 }
 
 export class RapierShip {
@@ -126,12 +79,17 @@ export class RapierShip {
     this.groundLocal = sub(surfaceWorld, this.origin)
     const n = 32
     const span = 200
+    const radial = norm(surfaceWorld)
+    const ref = Math.abs(radial.y) < 0.9 ? v3(0, 1, 0) : v3(1, 0, 0)
+    const tx = norm(cross(radial, ref))
+    const tz = cross(radial, tx)
     const heights = new Float32Array((n + 1) * (n + 1))
     for (let j = 0; j <= n; j++) {
       for (let i = 0; i <= n; i++) {
         const x = (i / n - 0.5) * span
         const z = (j / n - 0.5) * span
-        heights[j * (n + 1) + i] = heightAt(body, x, z)
+        const p = scale(norm(add(surfaceWorld, add(scale(tx, x), scale(tz, z)))), body.radius)
+        heights[j * (n + 1) + i] = surfaceHeight(body, p)
       }
     }
     const desc = RAPIER.ColliderDesc.heightfield(n, n, heights, { x: span, y: 1, z: span })

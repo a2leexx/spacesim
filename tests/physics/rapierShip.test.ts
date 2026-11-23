@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeAll } from 'vitest'
 import RAPIER from '@dimforge/rapier3d-compat'
-import { v3 } from '../../src/sim/vec3'
+import { v3, scale, norm } from '../../src/sim/vec3'
 import { heightAt, RapierShip } from '../../src/physics/rapierShip'
+import { surfaceHeight } from '../../src/sim/noise'
 import type { Body } from '../../src/sim/body'
 import type { ShipState } from '../../src/sim/ship'
 
@@ -52,6 +53,14 @@ describe('heightAt', () => {
       expect(Math.abs(heightAt(body, x, z))).toBeLessThanOrEqual(300)
     }
   })
+
+  it('matches the global field at the same surface point', () => {
+    const x = 50
+    const z = -30
+    const local = heightAt(body, x, z)
+    const p = scale(norm(v3(x, body.radius, z)), body.radius)
+    expect(local).toBeCloseTo(surfaceHeight(body, p), 6)
+  })
 })
 
 describe('RapierShip', () => {
@@ -79,15 +88,16 @@ describe('RapierShip', () => {
 
   it('contact: ship rests on the ground, does not fall through', () => {
     const rs = new RapierShip(1000)
-    rs.seed(shipState(v3(0, 20, 0), v3(0, 0, 0)))
-    rs.buildGround(body, v3(0, 0, 0))
+    const surface = v3(0, body.radius, 0) // spawn pad (flat)
+    rs.seed(shipState(v3(0, body.radius + 20, 0), v3(0, 0, 0)))
+    rs.buildGround(body, surface)
     for (let i = 0; i < 240; i++) {
       rs.step(1 / 60, v3(0, -9.8, 0), 0, IDENTITY)
     }
     const st = rs.state()
     const bottom = st.r.y - 3 // ship cuboid half-height = 3
-    expect(bottom).toBeGreaterThanOrEqual(-0.05)
-    expect(st.r.y).toBeGreaterThanOrEqual(2.9)
+    expect(bottom).toBeGreaterThanOrEqual(body.radius - 0.05)
+    expect(st.r.y).toBeGreaterThanOrEqual(body.radius + 2.9)
     expect(Math.abs(st.v.y)).toBeLessThan(0.5)
   })
 
