@@ -1,4 +1,7 @@
-import { v3, add, sub, scale, norm, len, type Vec3 } from '../sim/vec3'
+import * as THREE from 'three'
+import { v3, add, sub, scale, norm, len, cross, type Vec3 } from '../sim/vec3'
+import { surfaceHeight } from '../sim/noise'
+import type { Body } from '../sim/body'
 
 export interface QNode {
   face: number
@@ -132,4 +135,99 @@ export function selectNodes(shipDir: Vec3, radius: number, maxDepth: number, spl
     leaves = next
   }
   return leaves
+}
+
+export const GRID = 16
+
+function nodeUV(n: QNode): [number, number, number, number] {
+  const s = size(n)
+  return [n.ix / s, (n.ix + 1) / s, n.iz / s, (n.iz + 1) / s]
+}
+
+function surfacePoint(body: Body, dir: Vec3, radius: number): Vec3 {
+  return scale(dir, radius + surfaceHeight(body, scale(dir, radius)))
+}
+
+// Planet-centered surface point along a node edge at parameter t in [0,1].
+// Pure function of the surface UV, so adjacent nodes share identical positions.
+export function edgePoint(body: Body, n: QNode, edge: number, t: number, radius: number): Vec3 {
+  const [u0, u1, v0, v1] = nodeUV(n)
+  let u: number
+  let v: number
+  switch (edge) {
+    case 0: u = u0; v = v0 + (v1 - v0) * t; break
+    case 1: u = u1; v = v0 + (v1 - v0) * t; break
+    case 2: u = u0 + (u1 - u0) * t; v = v0; break
+    default: u = u0 + (u1 - u0) * t; v = v1; break
+  }
+  return surfacePoint(body, cubeToSphere(n.face, u, v), radius)
+}
+
+function normalAt(body: Body, dir: Vec3, radius: number, eps: number): Vec3 {
+  const ref = Math.abs(dir.y) < 0.9 ? v3(0, 1, 0) : v3(1, 0, 0)
+  const tx = norm(cross(dir, ref))
+  const tz = cross(dir, tx)
+  const p = scale(dir, radius)
+  const hx = (surfaceHeight(body, add(p, scale(tx, eps))) - surfaceHeight(body, sub(p, scale(tx, eps)))) / (2 * eps)
+  const hz = (surfaceHeight(body, add(p, scale(tz, eps))) - surfaceHeight(body, sub(p, scale(tz, eps)))) / (2 * eps)
+  return norm(sub(dir, add(scale(tx, hx), scale(tz, hz))))
+}
+
+// Per-node mesh geometry. Stitching: where a neighbour is coarser (depth-1),
+// collapse this node's odd border vertices onto the chord between the even
+// border vertices (which coincide with the coarse neighbour's vertices). The
+// boundary then lies exactly on the neighbour's edge — watertight, with only
+// degenerate (invisible) triangles at the seam. Indices stay a uniform grid.
+export function buildNodeGeometry(
+  body: Body,
+  n: QNode,
+  nd: [number, number, number, number],
+  radius: number,
+): THREE.BufferGeometry {
+  const [u0, u1, v0, v1] = nodeUV(n)
+  const count = (GRID + 1) * (GRID + 1)
+  const pts: Vec3[] = new Array(count)
+  const nrm: Vec3[] = new Array(count)
+  const eps = Math.max(1, nodeSize(n, radius) / GRID)
+  for (let j = 0; j <= GRID; j++) {
+    for (let i = 0; i <= GRID; i++) {
+      const dir = cubeToSphere(n.face, u0 + (u1 - u0) * (i / GRID), v0 + (v1 - v0) * (j / GRID))
+      const k = j * (GRID + 1) + i
+      pts[k] = surfacePoint(body, dir, radius)
+      nrm[k] = normalAt(body, dir, radius, eps)
+    }
+  }
+  const idx = (i: number, j: number) => j * (GRID + 1) + i
+  const mid = (a: Vec3, b: Vec3) => scale(add(a, b), 0.5)
+  const coarser = nd.map((d) => d === n.depth - 1)
+  if (coarser[0]) for (let j = 1; j < GRID; j += 2) pts[idx(0, j)] = mid(pts[idx(0, j - 1)], pts[idx(0, j + 1)])
+  if (coarser[1]) for (let j = 1; j < GRID; j += 2) pts[idx(GRID, j)] = mid(pts[idx(GRID, j - 1)], pts[idx(GRID, j + 1)])
+  if (coarser[2]) for (let i = 1; i < GRID; i += 2) pts[idx(i, 0)] = mid(pts[idx(i - 1, 0)], pts[idx(i + 1, 0)])
+  if (coarser[3]) for (let i = 1; i < GRID; i += 2) pts[idx(i, GRID)] = mid(pts[idx(i - 1, GRID)], pts[idx(i + 1, GRID)])
+
+  const positions = new Float32Array(count * 3)
+  const normals = new Float32Array(count * 3)
+  for (let k = 0; k < count; k++) {
+    positions[k * 3] = pts[k].x
+    positions[k * 3 + 1] = pts[k].y
+    positions[k * 3 + 2] = pts[k].z
+    normals[k * 3] = nrm[k].x
+    normals[k * 3 + 1] = nrm[k].y
+    normals[k * 3 + 2] = nrm[k].z
+  }
+  const indices: number[] = []
+  for (let j = 0; j < GRID; j++) {
+    for (let i = 0; i < GRID; i++) {
+      const a = idx(i, j)
+      const b = idx(i + 1, j)
+      const c = idx(i + 1, j + 1)
+      const d = idx(i, j + 1)
+      indices.push(a, b, c, a, c, d)
+    }
+  }
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3))
+  geo.setIndex(indices)
+  return geo
 }

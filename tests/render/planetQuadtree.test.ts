@@ -4,10 +4,16 @@ import {
   nodeDir,
   selectNodes,
   neighborDepths,
+  edgePoint,
+  buildNodeGeometry,
+  GRID,
+  type QNode,
 } from '../../src/render/planetQuadtree'
-import { len, sub } from '../../src/sim/vec3'
+import { len, sub, scale, add } from '../../src/sim/vec3'
+import type { Body } from '../../src/sim/body'
 
 const R = 6.371e5
+const body = { id: '1a', radius: R } as Body
 
 describe('cubeToSphere', () => {
   it('returns unit vectors for all faces', () => {
@@ -39,5 +45,41 @@ describe('selectNodes', () => {
     const leaves = selectNodes(cubeToSphere(0, 0.5, 0.5), R, 18, 2.5)
     expect(leaves.length).toBeGreaterThan(6)
     expect(leaves.length).toBeLessThan(2000)
+  })
+})
+
+describe('stitching', () => {
+  it('shared edge points coincide across a coarse/fine boundary', () => {
+    const C: QNode = { face: 0, depth: 1, ix: 0, iz: 0 }
+    const F: QNode = { face: 0, depth: 2, ix: 0, iz: 0 }
+    for (const t of [0, 0.25, 0.5, 0.75, 1]) {
+      const pf = edgePoint(body, F, 0, t, R)
+      const pc = edgePoint(body, C, 0, t / 2, R)
+      expect(len(sub(pf, pc))).toBeLessThan(1e-6)
+    }
+  })
+
+  it('buildNodeGeometry produces positions, normals and indices', () => {
+    const n: QNode = { face: 0, depth: 2, ix: 1, iz: 1 }
+    const g = buildNodeGeometry(body, n, [2, 2, 2, 2], R)
+    expect(g.attributes.position.count).toBe((GRID + 1) * (GRID + 1))
+    expect(g.attributes.normal.count).toBe(g.attributes.position.count)
+    expect(g.index!.count).toBe(GRID * GRID * 6)
+  })
+
+  it('collapses odd border vertices onto the coarse neighbour chord', () => {
+    const n: QNode = { face: 0, depth: 2, ix: 0, iz: 0 }
+    // edges 0 (-u) and 2 (-v) have a coarser (depth 1) neighbour
+    const g = buildNodeGeometry(body, n, [1, 2, 1, 2], R)
+    const pos = g.attributes.position
+    const idx = (i: number, j: number) => j * (GRID + 1) + i
+    const get = (k: number) => ({ x: pos.getX(k), y: pos.getY(k), z: pos.getZ(k) })
+    // left edge (-u, i=0), odd j=1 must be midpoint of j=0 and j=2
+    // (tolerance covers f32 vertex storage at planet radius, ~0.03 m)
+    const midL = scale(add(get(idx(0, 0)), get(idx(0, 2))), 0.5)
+    expect(len(sub(get(idx(0, 1)), midL))).toBeLessThan(0.1)
+    // bottom edge (-v, j=0), odd i=1 must be midpoint of i=0 and i=2
+    const midB = scale(add(get(idx(0, 0)), get(idx(2, 0))), 0.5)
+    expect(len(sub(get(idx(1, 0)), midB))).toBeLessThan(0.1)
   })
 })
