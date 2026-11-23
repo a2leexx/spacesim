@@ -3,6 +3,7 @@ import RAPIER from '@dimforge/rapier3d-compat'
 import { v3, scale, norm } from '../../src/sim/vec3'
 import { heightAt, RapierShip } from '../../src/physics/rapierShip'
 import { surfaceHeight } from '../../src/sim/noise'
+import { quatRotate } from '../../src/sim/ship'
 import type { Body } from '../../src/sim/body'
 import type { ShipState } from '../../src/sim/ship'
 
@@ -99,6 +100,18 @@ describe('RapierShip', () => {
     expect(bottom).toBeGreaterThanOrEqual(body.radius - 0.05)
     expect(st.r.y).toBeGreaterThanOrEqual(body.radius + 2.9)
     expect(Math.abs(st.v.y)).toBeLessThan(0.5)
+  })
+
+  it('ground collider is oriented to the local surface normal', () => {
+    const rs = new RapierShip(1000)
+    const surface = v3(body.radius, 0, 0) // side of planet: radial = +X
+    rs.seed(shipState(v3(body.radius + 20, 0, 0), v3(0, 0, 0)))
+    rs.buildGround(body, surface)
+    const q = (rs as unknown as { groundCollider: { rotation(): { w: number; x: number; y: number; z: number } } }).groundCollider.rotation()
+    const up = quatRotate({ w: q.w, x: q.x, y: q.y, z: q.z }, v3(0, 1, 0))
+    expect(up.x).toBeCloseTo(1, 5)
+    expect(Math.abs(up.y)).toBeLessThan(1e-5)
+    expect(Math.abs(up.z)).toBeLessThan(1e-5)
   })
 
   it('velocity floating origin: sustained thrust exceeds the engine velocity cap', () => {

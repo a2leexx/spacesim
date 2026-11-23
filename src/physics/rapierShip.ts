@@ -14,6 +14,29 @@ export function heightAt(body: Body, x: number, z: number): number {
   return surfaceHeight(body, scale(norm(v3(x, body.radius, z)), body.radius))
 }
 
+// Quaternion for a right-handed orthonormal basis given as column vectors.
+function quatFromBasis(x: Vec3, y: Vec3, z: Vec3): Quat {
+  const m00 = x.x, m01 = y.x, m02 = z.x
+  const m10 = x.y, m11 = y.y, m12 = z.y
+  const m20 = x.z, m21 = y.z, m22 = z.z
+  const tr = m00 + m11 + m22
+  let w: number, qx: number, qy: number, qz: number
+  if (tr > 0) {
+    const s = Math.sqrt(tr + 1) * 2
+    w = 0.25 * s; qx = (m21 - m12) / s; qy = (m02 - m20) / s; qz = (m10 - m01) / s
+  } else if (m00 > m11 && m00 > m22) {
+    const s = Math.sqrt(1 + m00 - m11 - m22) * 2
+    w = (m21 - m12) / s; qx = 0.25 * s; qy = (m01 + m10) / s; qz = (m02 + m20) / s
+  } else if (m11 > m22) {
+    const s = Math.sqrt(1 + m11 - m00 - m22) * 2
+    w = (m02 - m20) / s; qx = (m01 + m10) / s; qy = 0.25 * s; qz = (m12 + m21) / s
+  } else {
+    const s = Math.sqrt(1 + m22 - m00 - m11) * 2
+    w = (m10 - m01) / s; qx = (m02 + m20) / s; qy = (m12 + m21) / s; qz = 0.25 * s
+  }
+  return { w, x: qx, y: qy, z: qz }
+}
+
 export class RapierShip {
   private world: RAPIER.World
   private body: RAPIER.RigidBody
@@ -82,7 +105,7 @@ export class RapierShip {
     const radial = norm(surfaceWorld)
     const ref = Math.abs(radial.y) < 0.9 ? v3(0, 1, 0) : v3(1, 0, 0)
     const tx = norm(cross(radial, ref))
-    const tz = cross(radial, tx)
+    const tz = cross(tx, radial) // right-handed: tx x radial = tz
     const heights = new Float32Array((n + 1) * (n + 1))
     for (let j = 0; j <= n; j++) {
       for (let i = 0; i <= n; i++) {
@@ -92,8 +115,13 @@ export class RapierShip {
         heights[j * (n + 1) + i] = surfaceHeight(body, p)
       }
     }
+    // Orient the heightfield so local X->tx, Y->radial, Z->tz, matching the
+    // tangent basis the heights were sampled in (otherwise ground is rotated
+    // relative to the visible terrain away from the pad).
+    const rot = quatFromBasis(tx, radial, tz)
     const desc = RAPIER.ColliderDesc.heightfield(n, n, heights, { x: span, y: 1, z: span })
       .setTranslation(this.groundLocal.x, this.groundLocal.y, this.groundLocal.z)
+      .setRotation({ x: rot.x, y: rot.y, z: rot.z, w: rot.w })
       .setFriction(0.8)
       .setRestitution(0)
     this.groundCollider = this.world.createCollider(desc)
