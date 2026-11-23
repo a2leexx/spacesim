@@ -1,0 +1,48 @@
+import { describe, it, expect } from 'vitest'
+import { perlin3, fbm3, surfaceHeight, PAD_RADIUS } from '../../src/sim/noise'
+import { v3 } from '../../src/sim/vec3'
+import type { Body } from '../../src/sim/body'
+
+const body = { id: '1a', radius: 6.371e5 } as Body
+
+describe('perlin3', () => {
+  it('is deterministic and bounded', () => {
+    expect(perlin3(1.5, 2.5, 3.5, 7)).toBe(perlin3(1.5, 2.5, 3.5, 7))
+    for (let i = 0; i < 50; i++) {
+      const v = perlin3(i * 0.37, i * 0.11, i * 0.53, 7)
+      expect(Math.abs(v)).toBeLessThanOrEqual(1)
+    }
+  })
+  it('is continuous (nearby samples close)', () => {
+    const a = perlin3(1, 1, 1, 7)
+    const b = perlin3(1.001, 1, 1, 7)
+    expect(Math.abs(a - b)).toBeLessThan(0.05)
+  })
+})
+
+describe('fbm3', () => {
+  it('is bounded and deterministic', () => {
+    const p = v3(1.1, 2.2, 3.3)
+    expect(fbm3(p, 4, 7)).toBe(fbm3(p, 4, 7))
+    expect(Math.abs(fbm3(p, 4, 7))).toBeLessThanOrEqual(1)
+  })
+})
+
+describe('surfaceHeight', () => {
+  it('is flat at the spawn pad point', () => {
+    expect(surfaceHeight(body, v3(0, body.radius, 0))).toBeCloseTo(0, 9)
+  })
+  it('stays within amplitude bounds', () => {
+    for (let i = 0; i < 30; i++) {
+      const p = v3(Math.cos(i) * body.radius, Math.sin(i) * body.radius, i * 1000)
+      expect(Math.abs(surfaceHeight(body, p))).toBeLessThanOrEqual(300)
+    }
+  })
+  it('is deterministic', () => {
+    const p = v3(12345, body.radius, 6789)
+    expect(surfaceHeight(body, p)).toBe(surfaceHeight(body, p))
+  })
+  it('exports PAD_RADIUS', () => {
+    expect(PAD_RADIUS).toBe(40)
+  })
+})
