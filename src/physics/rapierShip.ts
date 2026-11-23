@@ -43,6 +43,7 @@ export class RapierShip {
   private origin: Vec3 = v3(0, 0, 0)
   private frameVel: Vec3 = v3(0, 0, 0)
   private params: ShipState
+  private groundBody: RAPIER.RigidBody
   private groundCollider: RAPIER.Collider | null = null
   private groundLocal: Vec3 = v3(0, 0, 0)
   readonly mass: number
@@ -55,6 +56,9 @@ export class RapierShip {
       .setGravityScale(0)
       .setCcdEnabled(true)
     this.body = this.world.createRigidBody(desc)
+    // Ground is kinematic so its frame-motion velocity is visible to CCD; a
+    // teleported static collider would tunnel through the thin heightfield.
+    this.groundBody = this.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased())
     const volume = 2 * 1 * (2 * SHIP_HALF_HEIGHT) * (2 * 1)
     const col = RAPIER.ColliderDesc.cuboid(1, SHIP_HALF_HEIGHT, 1)
       .setDensity(mass / volume)
@@ -84,14 +88,10 @@ export class RapierShip {
       true,
     )
     this.body.setAngvel({ x: state.omega.x, y: state.omega.y, z: state.omega.z }, true)
-    if (this.groundCollider) {
-      // groundLocal stays relative to origin; origin reset to ship pos shifts it
-      this.groundCollider.setTranslation({
-        x: this.groundLocal.x,
-        y: this.groundLocal.y,
-        z: this.groundLocal.z,
-      })
-    }
+    this.groundBody.setTranslation(
+      { x: this.groundLocal.x, y: this.groundLocal.y, z: this.groundLocal.z },
+      true,
+    )
   }
 
   buildGround(body: Body, surfaceWorld: Vec3): void {
@@ -120,15 +120,30 @@ export class RapierShip {
     // relative to the visible terrain away from the pad).
     const rot = quatFromBasis(tx, radial, tz)
     const desc = RAPIER.ColliderDesc.heightfield(n, n, heights, { x: span, y: 1, z: span })
-      .setTranslation(this.groundLocal.x, this.groundLocal.y, this.groundLocal.z)
       .setRotation({ x: rot.x, y: rot.y, z: rot.z, w: rot.w })
       .setFriction(0.8)
       .setRestitution(0)
-    this.groundCollider = this.world.createCollider(desc)
+    this.groundCollider = this.world.createCollider(desc, this.groundBody)
+    this.groundBody.setTranslation(
+      { x: this.groundLocal.x, y: this.groundLocal.y, z: this.groundLocal.z },
+      true,
+    )
   }
 
   step(dt: number, accelWorld: Vec3, thrustAccel: number, attitude: Quat): void {
     this.world.timestep = dt
+    // The frame moves with the accumulated velocity: Rapier only integrates the
+    // small local linvel, so origin must carry frameVel*dt or position lags speed.
+    // The ground is fixed in the planet frame, so it shifts opposite the origin;
+    // driving it as a kinematic target lets CCD see its velocity (no tunneling).
+    const frameShift = scale(this.frameVel, dt)
+    this.origin = add(this.origin, frameShift)
+    this.groundLocal = sub(this.groundLocal, frameShift)
+    this.groundBody.setNextKinematicTranslation({
+      x: this.groundLocal.x,
+      y: this.groundLocal.y,
+      z: this.groundLocal.z,
+    })
     this.body.resetForces(true)
     const thrustDir = quatRotate(attitude, v3(0, 0, 1))
     const force = scale(add(accelWorld, scale(thrustDir, thrustAccel)), this.mass)
@@ -136,19 +151,6 @@ export class RapierShip {
     this.body.setRotation({ x: attitude.x, y: attitude.y, z: attitude.z, w: attitude.w }, true)
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true)
     this.world.step()
-    // The frame moves with the accumulated velocity: Rapier only integrates the
-    // small local linvel, so origin must carry frameVel*dt or position lags speed.
-    const frameShift = scale(this.frameVel, dt)
-    this.origin = add(this.origin, frameShift)
-    if (this.groundCollider) {
-      // ground is fixed in the planet frame, so it shifts opposite the origin
-      this.groundLocal = sub(this.groundLocal, frameShift)
-      this.groundCollider.setTranslation({
-        x: this.groundLocal.x,
-        y: this.groundLocal.y,
-        z: this.groundLocal.z,
-      })
-    }
     this.recenter()
     this.resetVelocityFrame()
   }
@@ -168,14 +170,11 @@ export class RapierShip {
     const shift = v3(t.x, t.y, t.z)
     this.origin = add(this.origin, shift)
     this.body.setTranslation({ x: 0, y: 0, z: 0 }, true)
-    if (this.groundCollider) {
-      this.groundLocal = sub(this.groundLocal, shift)
-      this.groundCollider.setTranslation({
-        x: this.groundLocal.x,
-        y: this.groundLocal.y,
-        z: this.groundLocal.z,
-      })
-    }
+    this.groundLocal = sub(this.groundLocal, shift)
+    this.groundBody.setTranslation(
+      { x: this.groundLocal.x, y: this.groundLocal.y, z: this.groundLocal.z },
+      true,
+    )
   }
 
   state(): ShipState {

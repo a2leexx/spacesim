@@ -102,6 +102,16 @@ describe('RapierShip', () => {
     expect(Math.abs(st.v.y)).toBeLessThan(0.5)
   })
 
+  it('slow fall with a moving frame rests on ground (no CCD tunneling)', () => {
+    const rs = new RapierShip(1000)
+    rs.seed(shipState(v3(0, body.radius + 200, 0), v3(0, -5, 0)))
+    rs.buildGround(body, v3(0, body.radius, 0))
+    for (let i = 0; i < 600; i++) rs.step(0.05, v3(0, -9.8, 0), 0, IDENTITY)
+    const st = rs.state()
+    expect(st.r.y - 3).toBeGreaterThanOrEqual(body.radius - 0.5)
+    expect(Math.abs(st.v.y)).toBeLessThan(0.5)
+  })
+
   it('ground collider is oriented to the local surface normal', () => {
     const rs = new RapierShip(1000)
     const surface = v3(body.radius, 0, 0) // side of planet: radial = +X
