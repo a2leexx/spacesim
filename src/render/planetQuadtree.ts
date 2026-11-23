@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { v3, add, sub, scale, norm, len, cross, type Vec3 } from '../sim/vec3'
 import { surfaceHeight } from '../sim/noise'
 import type { Body } from '../sim/body'
+import type { Game } from '../game'
 
 export interface QNode {
   face: number
@@ -230,4 +231,49 @@ export function buildNodeGeometry(
   geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3))
   geo.setIndex(indices)
   return geo
+}
+
+const MAX_DEPTH = 18
+const SPLIT_K = 2.5
+
+// Owns the visible quadtree meshes: selects LOD leaves each frame, caches node
+// geometry by (node + neighbour signature), and positions meshes relative to the
+// ship floating origin. Geometry is planet-centered.
+export class PlanetQuadtree {
+  private cache = new Map<string, THREE.Mesh>()
+  private material = new THREE.MeshStandardMaterial({
+    color: 0x6b8f3a,
+    roughness: 1,
+    side: THREE.DoubleSide,
+  })
+
+  constructor(private scene: THREE.Scene) {}
+
+  update(game: Game, planetPos: Vec3, origin: Vec3): void {
+    const body = game.central
+    const radius = body.radius
+    const shipDir = norm(sub(game.ship.r, planetPos))
+    const leaves = selectNodes(shipDir, radius, MAX_DEPTH, SPLIT_K)
+    const offset = sub(planetPos, origin)
+    const active = new Set<string>()
+    for (const n of leaves) {
+      const nd = neighborDepths(n, leaves)
+      const key = `${n.face}/${n.depth}/${n.ix}/${n.iz}/${nd.join(',')}`
+      active.add(key)
+      let mesh = this.cache.get(key)
+      if (!mesh) {
+        mesh = new THREE.Mesh(buildNodeGeometry(body, n, nd, radius), this.material)
+        this.cache.set(key, mesh)
+        this.scene.add(mesh)
+      }
+      mesh.position.set(offset.x, offset.y, offset.z)
+    }
+    for (const [key, mesh] of this.cache) {
+      if (!active.has(key)) {
+        this.scene.remove(mesh)
+        mesh.geometry.dispose()
+        this.cache.delete(key)
+      }
+    }
+  }
 }

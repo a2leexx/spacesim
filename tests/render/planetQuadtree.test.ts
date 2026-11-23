@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import * as THREE from 'three'
 import {
   cubeToSphere,
   nodeDir,
@@ -6,10 +7,11 @@ import {
   neighborDepths,
   edgePoint,
   buildNodeGeometry,
+  PlanetQuadtree,
   GRID,
   type QNode,
 } from '../../src/render/planetQuadtree'
-import { len, sub, scale, add } from '../../src/sim/vec3'
+import { v3, len, sub, scale, add } from '../../src/sim/vec3'
 import type { Body } from '../../src/sim/body'
 
 const R = 6.371e5
@@ -81,5 +83,22 @@ describe('stitching', () => {
     // bottom edge (-v, j=0), odd i=1 must be midpoint of i=0 and i=2
     const midB = scale(add(get(idx(0, 0)), get(idx(2, 0))), 0.5)
     expect(len(sub(get(idx(1, 0)), midB))).toBeLessThan(0.1)
+  })
+})
+
+describe('PlanetQuadtree', () => {
+  it('update yields bounded meshes positioned near the origin', () => {
+    const scene = new THREE.Scene()
+    const qt = new PlanetQuadtree(scene)
+    const dir = cubeToSphere(0, 0.5, 0.5)
+    const planetPos = v3(0, 0, 0)
+    const origin = scale(dir, R + 1000)
+    const game = { central: body, ship: { r: scale(dir, R + 1000) } } as never
+    qt.update(game, planetPos, origin)
+    const meshes = scene.children.filter((c) => (c as THREE.Mesh).isMesh) as THREE.Mesh[]
+    expect(meshes.length).toBeGreaterThan(6)
+    expect(meshes.length).toBeLessThan(2000)
+    // geometry is planet-centered; mesh offset places it relative to the ship
+    expect(meshes[0].position.x).toBeCloseTo(-origin.x, 3)
   })
 })
