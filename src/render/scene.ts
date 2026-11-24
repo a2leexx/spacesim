@@ -1,11 +1,14 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { sub, norm } from '../sim/vec3'
+import { sub, norm, len } from '../sim/vec3'
 import { bodyPosition } from '../sim/world'
 import type { Game } from '../game'
 import { PlanetView } from './planetView'
 import { ShipView } from './shipView'
 import { Skybox } from './skybox'
+import { StarView } from './starView'
+import { BodiesView } from './bodiesView'
+import { AtmosphereView, systemStar, starFade } from './atmosphereView'
 
 export class SceneManager {
   private renderer: THREE.WebGLRenderer
@@ -16,6 +19,9 @@ export class SceneManager {
   private planetView: PlanetView
   private shipView: ShipView
   private skybox: Skybox
+  private starView: StarView
+  private bodiesView: BodiesView
+  private atmosphereView: AtmosphereView
 
   constructor(container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true })
@@ -35,14 +41,17 @@ export class SceneManager {
     this.controls.minDistance = 5
     this.controls.maxDistance = 1e9
 
-    this.scene.add(new THREE.AmbientLight(0xffffff, 0.7))
-    this.sun = new THREE.DirectionalLight(0xffffff, 2.0)
+    this.scene.add(new THREE.AmbientLight(0xffffff, 0.1))
+    this.sun = new THREE.DirectionalLight(0xffffff, 1.5)
     this.scene.add(this.sun)
     this.scene.add(this.sun.target)
 
     this.planetView = new PlanetView(this.scene)
     this.shipView = new ShipView(this.scene)
     this.skybox = new Skybox(this.scene)
+    this.starView = new StarView(this.scene)
+    this.bodiesView = new BodiesView(this.scene)
+    this.atmosphereView = new AtmosphereView(this.scene)
 
     window.addEventListener('resize', this.onResize)
   }
@@ -60,11 +69,21 @@ export class SceneManager {
 
     this.planetView.update(game, planetPos, origin)
     this.shipView.update(game.ship, shipWorld, origin)
-    this.skybox.update()
+    this.starView.update(game, origin)
+    this.bodiesView.update(game, origin)
 
-    const starPos = bodyPosition(game.fullWorld, 'star1', game.time)
-    const sunDir = norm(sub(shipWorld, starPos))
-    this.sun.position.set(sunDir.x * 1e7, sunDir.y * 1e7, sunDir.z * 1e7)
+    const star = systemStar(game.fullWorld, game.central)
+    const starPos = bodyPosition(game.fullWorld, star.id, game.time)
+    const sunDir = norm(sub(starPos, planetPos))
+    this.atmosphereView.update(game, planetPos, origin, sunDir)
+
+    const alt = len(sub(shipWorld, planetPos)) - game.central.radius
+    this.skybox.update(starFade(game.central.atmosphere, alt))
+
+    // DirectionalLight shines position → target, so position must lie on the
+    // star's side of the ship, otherwise the lit hemisphere faces away from it.
+    const toStar = norm(sub(starPos, shipWorld))
+    this.sun.position.set(toStar.x * 1e7, toStar.y * 1e7, toStar.z * 1e7)
     this.sun.target.position.set(0, 0, 0)
 
     this.controls.update()

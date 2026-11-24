@@ -18,13 +18,21 @@ export class Skybox {
     }
     const geo = new THREE.BufferGeometry()
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3))
-    const mat = new THREE.PointsMaterial({ color: 0xffffff, size: 1.5, sizeAttenuation: false })
+    const mat = new THREE.PointsMaterial({
+      color: 0xffffff,
+      size: 1.5,
+      sizeAttenuation: false,
+      transparent: true,
+      depthWrite: false,
+    })
     this.points = new THREE.Points(geo, mat)
     this.scene.add(this.points)
   }
 
-  update(): void {
-    // stars stay centered on the floating origin (effectively at infinity)
+  update(starOpacity: number): void {
+    // stars stay centered on the floating origin (effectively at infinity);
+    // fade out under a dense atmosphere
     this.points.position.set(0, 0, 0)
+    ;(this.points.material as THREE.PointsMaterial).opacity = starOpacity
   }
 }

@@ -1,0 +1,59 @@
+import { describe, it, expect } from 'vitest'
+import {
+  systemStar,
+  shellRadius,
+  starFade,
+  atmosphereVisible,
+} from '../../src/render/atmosphereView'
+import { createUniverseWorld } from '../../src/content/world'
+import type { Atmosphere } from '../../src/sim/body'
+
+const world = createUniverseWorld()
+const atm: Atmosphere = { rho0: 1.2, H: 5000, top: 100000 }
+
+describe('systemStar', () => {
+  it('resolves the root star through the parent chain', () => {
+    expect(systemStar(world, world.byId.get('1a')!).id).toBe('star1')
+    expect(systemStar(world, world.byId.get('1a-1')!).id).toBe('star1')
+    expect(systemStar(world, world.byId.get('2a')!).id).toBe('star2')
+  })
+
+  it('returns the star itself for a star body', () => {
+    expect(systemStar(world, world.byId.get('star3')!).id).toBe('star3')
+  })
+})
+
+describe('shellRadius', () => {
+  it('is planet radius plus atmosphere top', () => {
+    expect(shellRadius(world.byId.get('1a')!)).toBeCloseTo(6.371e5 + 100000, 6)
+  })
+
+  it('is just the radius for an airless body', () => {
+    expect(shellRadius(world.byId.get('1c')!)).toBe(5.0e5)
+  })
+})
+
+describe('starFade', () => {
+  it('is 1 in space and with no atmosphere', () => {
+    expect(starFade(null, 0)).toBe(1)
+    expect(starFade(atm, atm.top)).toBe(1)
+    expect(starFade(atm, atm.top + 1)).toBe(1)
+  })
+
+  it('is 0 at sea level', () => {
+    expect(starFade(atm, 0)).toBe(0)
+  })
+
+  it('grows monotonically with altitude', () => {
+    expect(starFade(atm, 10000)).toBeGreaterThan(starFade(atm, 5000))
+    expect(starFade(atm, 20000)).toBeGreaterThan(0.9)
+  })
+})
+
+describe('atmosphereVisible', () => {
+  it('renders within 100 shell radii, skips beyond', () => {
+    const r = shellRadius(world.byId.get('1a')!)
+    expect(atmosphereVisible(1e7, r)).toBe(true)
+    expect(atmosphereVisible(1e8, r)).toBe(false)
+  })
+})
