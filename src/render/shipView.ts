@@ -10,9 +10,11 @@ export class ShipView {
     const mat = new THREE.MeshStandardMaterial({ color: 0xcccccc, metalness: 0.3, roughness: 0.6 })
     const body = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 6, 16), mat)
     body.geometry.rotateX(Math.PI / 2) // align along Z (thrust axis)
+    body.position.set(0, 0, -1)
     const nose = new THREE.Mesh(new THREE.ConeGeometry(1, 2, 16), mat)
     nose.geometry.rotateX(Math.PI / 2)
-    nose.position.set(0, 0, 4)
+    nose.position.set(0, 0, 3)
+    // hull spans z ∈ [-4, 4], centered on the body origin to match the collider
     this.group.add(body, nose)
     this.scene.add(this.group)
   }

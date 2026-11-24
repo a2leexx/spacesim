@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeAll } from 'vitest'
 import RAPIER from '@dimforge/rapier3d-compat'
 import { v3, scale, norm } from '../../src/sim/vec3'
-import { heightAt, RapierShip } from '../../src/physics/rapierShip'
+import { heightAt, RapierShip, SHIP_HALF_HEIGHT } from '../../src/physics/rapierShip'
 import { surfaceHeight } from '../../src/sim/noise'
-import { quatRotate } from '../../src/sim/ship'
+import { quatRotate, quatFromAxisAngle } from '../../src/sim/ship'
 import type { Body } from '../../src/sim/body'
 import type { ShipState } from '../../src/sim/ship'
 
@@ -21,6 +21,8 @@ const body: Body = {
 }
 
 const IDENTITY = { w: 1, x: 0, y: 0, z: 0 }
+// flight attitude as in game spawn: thrust (+Z) points up (+Y)
+const UPRIGHT = quatFromAxisAngle(v3(1, 0, 0), -Math.PI / 2)
 
 function shipState(r: ShipState['r'], v: ShipState['v']): ShipState {
   return {
@@ -93,12 +95,14 @@ describe('RapierShip', () => {
     rs.seed(shipState(v3(0, body.radius + 20, 0), v3(0, 0, 0)))
     rs.buildGround(body, surface)
     for (let i = 0; i < 240; i++) {
-      rs.step(1 / 60, v3(0, -9.8, 0), 0, IDENTITY)
+      rs.step(1 / 60, v3(0, -9.8, 0), 0, UPRIGHT)
     }
     const st = rs.state()
-    const bottom = st.r.y - 3 // ship cuboid half-height = 3
-    expect(bottom).toBeGreaterThanOrEqual(body.radius - 0.05)
-    expect(st.r.y).toBeGreaterThanOrEqual(body.radius + 2.9)
+    // visual hull bottom (center - SHIP_HALF_HEIGHT) must sit ON the surface,
+    // not buried: collider long axis must agree with the thrust/visual axis
+    const bottom = st.r.y - SHIP_HALF_HEIGHT
+    expect(bottom).toBeGreaterThanOrEqual(body.radius - 0.1)
+    expect(bottom).toBeLessThanOrEqual(body.radius + 0.1)
     expect(Math.abs(st.v.y)).toBeLessThan(0.5)
   })
 
@@ -106,9 +110,11 @@ describe('RapierShip', () => {
     const rs = new RapierShip(1000)
     rs.seed(shipState(v3(0, body.radius + 200, 0), v3(0, -5, 0)))
     rs.buildGround(body, v3(0, body.radius, 0))
-    for (let i = 0; i < 600; i++) rs.step(0.05, v3(0, -9.8, 0), 0, IDENTITY)
+    for (let i = 0; i < 600; i++) rs.step(0.05, v3(0, -9.8, 0), 0, UPRIGHT)
     const st = rs.state()
-    expect(st.r.y - 3).toBeGreaterThanOrEqual(body.radius - 0.5)
+    const bottom = st.r.y - SHIP_HALF_HEIGHT
+    expect(bottom).toBeGreaterThanOrEqual(body.radius - 0.5)
+    expect(bottom).toBeLessThanOrEqual(body.radius + 0.5)
     expect(Math.abs(st.v.y)).toBeLessThan(0.5)
   })
 

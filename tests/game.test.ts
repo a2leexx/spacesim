@@ -4,6 +4,7 @@ import { v3, len, sub, add, norm, scale } from '../src/sim/vec3'
 import { mapKeys } from '../src/ui/input'
 import { computeHud } from '../src/ui/hud'
 import { Game } from '../src/game'
+import { SHIP_HALF_HEIGHT } from '../src/physics/rapierShip'
 import { createM1World } from '../src/content/world'
 import { bodyPosition, bodyVelocity } from '../src/sim/world'
 import { dragAccel } from '../src/sim/atmosphere'
@@ -64,7 +65,7 @@ describe('Game', () => {
 
   it('spawns co-moving with the planet on the pad', () => {
     const g = new Game(createM1World())
-    expect(g.ship.r.y).toBeCloseTo(R + 3, 0)
+    expect(g.ship.r.y).toBeCloseTo(R + SHIP_HALF_HEIGHT, 0)
     expect(len(g.ship.v)).toBeCloseTo(Math.sqrt(1.327e20 / 1.496e10), -2)
     expect(g.warp).toBe(1)
     expect(g.view).toBe('flight')
@@ -147,7 +148,7 @@ describe('Game', () => {
 
   it('HUD values are body-relative, not inertial', () => {
     const g = new Game(createM1World())
-    expect(g.hudValues().altitude).toBeCloseTo(3, 0) // on the pad
+    expect(g.hudValues().altitude).toBeCloseTo(SHIP_HALF_HEIGHT, 0) // on the pad
     setOrbit(g, 200e3)
     expect(g.hudValues().altitude).toBeCloseTo(200e3, -2)
     expect(g.hudValues().apoapsis).toBeCloseTo(200e3, -2)

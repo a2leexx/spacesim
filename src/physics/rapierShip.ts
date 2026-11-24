@@ -4,7 +4,7 @@ import { quatRotate, type Quat, type ShipState } from '../sim/ship'
 import { surfaceHeight } from '../sim/noise'
 import type { Body } from '../sim/body'
 
-export const SHIP_HALF_HEIGHT = 3
+export const SHIP_HALF_HEIGHT = 4
 const RECENTER_DIST = 10000
 const RESET_SPEED = 300 // KSP-style: transfer local speed into the frame above this
 
@@ -60,7 +60,9 @@ export class RapierShip {
     // teleported static collider would tunnel through the thin heightfield.
     this.groundBody = this.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased())
     const volume = 2 * 1 * (2 * SHIP_HALF_HEIGHT) * (2 * 1)
-    const col = RAPIER.ColliderDesc.cuboid(1, SHIP_HALF_HEIGHT, 1)
+    // long axis Z = thrust/visual axis, so the upright ship rests on its hull
+    // bottom instead of burying the mesh half-depth into the ground
+    const col = RAPIER.ColliderDesc.cuboid(1, 1, SHIP_HALF_HEIGHT)
       .setDensity(mass / volume)
       .setFriction(0.8)
       .setRestitution(0)
