@@ -153,4 +153,27 @@ describe('Game', () => {
     expect(g.hudValues().altitude).toBeCloseTo(200e3, -2)
     expect(g.hudValues().apoapsis).toBeCloseTo(200e3, -2)
   })
+
+  it('warp coast after a retro burn never raises apoapsis (50-100 km)', () => {
+    const g = new Game(createM1World())
+    const pp = bodyPosition(g.fullWorld, '1a', 0)
+    const pv = bodyVelocity(g.fullWorld, '1a', 0)
+    const r = R + 100e3
+    g.ship.r = add(pp, v3(r, 0, 0))
+    g.ship.v = add(pv, v3(0, 2000, 0)) // sub-circular: descent into the atmosphere
+    ;(g as unknown as { rapierActive: boolean }).rapierActive = false
+    g.frame(0.05)
+    const apo0 = g.hudValues().apoapsis
+    g.ship.throttle = 0.5
+    g.ship.attitude = { w: Math.SQRT1_2, x: -Math.SQRT1_2, y: 0, z: 0 } // thrust retrograde
+    for (let i = 0; i < 20; i++) g.frame(0.05)
+    g.ship.throttle = 0
+    g.requestedWarp = 10000
+    let maxApo = g.hudValues().apoapsis
+    for (let i = 0; i < 600; i++) {
+      g.frame(1 / 60)
+      maxApo = Math.max(maxApo, g.hudValues().apoapsis)
+    }
+    expect(maxApo).toBeLessThanOrEqual(apo0 * 1.02)
+  })
 })
