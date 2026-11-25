@@ -132,7 +132,7 @@ export class RapierShip {
     )
   }
 
-  step(dt: number, accelWorld: Vec3, thrustAccel: number, attitude: Quat): void {
+  step(dt: number, accelWorld: Vec3, thrustAccel: number, torqueBody: Vec3): void {
     this.world.timestep = dt
     // The frame moves with the accumulated velocity: Rapier only integrates the
     // small local linvel, so origin must carry frameVel*dt or position lags speed.
@@ -147,11 +147,15 @@ export class RapierShip {
       z: this.groundLocal.z,
     })
     this.body.resetForces(true)
-    const thrustDir = quatRotate(attitude, v3(0, 0, 1))
+    this.body.resetTorques(true)
+    const rot = this.body.rotation()
+    const q: Quat = { w: rot.w, x: rot.x, y: rot.y, z: rot.z }
+    // thrust axis is body +Z, in world through the body's current rotation
+    const thrustDir = quatRotate(q, v3(0, 0, 1))
     const force = scale(add(accelWorld, scale(thrustDir, thrustAccel)), this.mass)
     this.body.addForce({ x: force.x, y: force.y, z: force.z }, true)
-    this.body.setRotation({ x: attitude.x, y: attitude.y, z: attitude.z, w: attitude.w }, true)
-    this.body.setAngvel({ x: 0, y: 0, z: 0 }, true)
+    const torque = quatRotate(q, torqueBody)
+    this.body.addTorque({ x: torque.x, y: torque.y, z: torque.z }, true)
     this.world.step()
     this.recenter()
     this.resetVelocityFrame()
