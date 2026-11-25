@@ -5,6 +5,7 @@ import { sub, norm, type Vec3 } from '../sim/vec3'
 import { elementsFromState } from '../sim/kepler'
 import { bodyOrbitPath, orbitPath, pickBody } from '../render/orbitPath'
 import { bodyColor } from '../render/appearance'
+import { systemStar } from '../render/atmosphereView'
 import type { Game } from '../game'
 import type { Body } from '../sim/body'
 
@@ -45,6 +46,7 @@ export class Map3DView {
   private lastShipOrbitMs = 0
   private game: Game | null = null
   private help: HTMLDivElement
+  private sun: THREE.DirectionalLight
 
   constructor(container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true })
@@ -60,14 +62,14 @@ export class Map3DView {
     this.scene.background = new THREE.Color(0x05070d)
     this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 1, 1e12)
     this.controls = new OrbitControls(this.camera, canvas)
-    this.controls.enableDamping = false
+    this.controls.enableDamping = true
     this.controls.minDistance = 1e5
     this.controls.maxDistance = 1e16
 
     this.scene.add(new THREE.AmbientLight(0xffffff, 0.4))
-    const sun = new THREE.DirectionalLight(0xffffff, 1.5)
-    sun.position.set(1, 0.5, 0.5)
-    this.scene.add(sun)
+    this.sun = new THREE.DirectionalLight(0xffffff, 1.5)
+    this.scene.add(this.sun)
+    this.scene.add(this.sun.target)
 
     this.shipMesh = new THREE.Mesh(
       new THREE.SphereGeometry(1, 12, 8),
@@ -100,6 +102,10 @@ export class Map3DView {
   }
 
   setVisible(v: boolean): void {
+    if (this.visible === v) {
+      return;
+    }
+    
     this.visible = v
     this.renderer.domElement.style.display = v ? 'block' : 'none'
     this.help.style.display = v ? 'block' : 'none'
@@ -148,6 +154,12 @@ export class Map3DView {
       this.camera.position.z -= dz
     }
     this.prevFocusPos = focusPos
+
+    const star = systemStar(world, focus)
+    const starPos = bodyPosition(world, star.id, game.time)
+    const toStar = norm(sub(starPos, focusPos))
+    this.sun.position.set(toStar.x * 1e7, toStar.y * 1e7, toStar.z * 1e7)
+    this.sun.target.position.set(0, 0, 0)
 
     if (this.needsCameraReset) {
       const dir = norm({ x: 0.6, y: 0.8, z: 0.4 })
@@ -281,7 +293,6 @@ export class Map3DView {
     if (hit) {
       this.focusId = hit.id
       this.prevFocusPos = null
-      this.needsCameraReset = true
     }
   }
 
