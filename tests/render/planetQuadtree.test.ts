@@ -73,16 +73,32 @@ describe('stitching', () => {
 
   it('buildNodeGeometry produces positions, normals and indices', () => {
     const n: QNode = { face: 0, depth: 2, ix: 1, iz: 1 }
-    const g = buildNodeGeometry(body, n, [2, 2, 2, 2], R)
+    const { geometry: g } = buildNodeGeometry(body, n, [2, 2, 2, 2], R)
     expect(g.attributes.position.count).toBe((GRID + 1) * (GRID + 1))
     expect(g.attributes.normal.count).toBe(g.attributes.position.count)
     expect(g.index!.count).toBe(GRID * GRID * 6)
   })
 
+  it('vertices are node-local so f32 storage keeps sub-mm precision', () => {
+    // Planet-centered vertices (~6.4e5 m) quantize to 6.25 cm in the f32
+    // vertex buffer — visible as the surface "boiling" near the camera.
+    // Node-local vertices keep every component below the node size.
+    const n: QNode = { face: 0, depth: 10, ix: 512, iz: 512 }
+    const { geometry: g, center } = buildNodeGeometry(body, n, [10, 10, 10, 10], R)
+    const bound = 2 * (len(sub(edgePoint(body, n, 1, 0, R), edgePoint(body, n, 0, 0, R))) + 600)
+    const pos = g.attributes.position
+    for (let k = 0; k < pos.count; k++) {
+      const m = Math.hypot(pos.getX(k), pos.getY(k), pos.getZ(k))
+      expect(m).toBeLessThan(bound)
+    }
+    // center is the planet-centered (double) anchor the vertices were rebased on
+    expect(Math.abs(len(center) - R)).toBeLessThanOrEqual(300)
+  })
+
   it('collapses odd border vertices onto the coarse neighbour chord', () => {
     const n: QNode = { face: 0, depth: 2, ix: 0, iz: 0 }
     // edges 0 (-u) and 2 (-v) have a coarser (depth 1) neighbour
-    const g = buildNodeGeometry(body, n, [1, 2, 1, 2], R)
+    const { geometry: g } = buildNodeGeometry(body, n, [1, 2, 1, 2], R)
     const pos = g.attributes.position
     const idx = (i: number, j: number) => j * (GRID + 1) + i
     const get = (k: number) => ({ x: pos.getX(k), y: pos.getY(k), z: pos.getZ(k) })
@@ -108,7 +124,9 @@ describe('PlanetQuadtree', () => {
     const meshes = scene.children.filter((c) => (c as THREE.Mesh).isMesh) as THREE.Mesh[]
     expect(meshes.length).toBeGreaterThan(6)
     expect(meshes.length).toBeLessThan(2000)
-    // geometry is planet-centered; mesh offset places it relative to the ship
-    expect(meshes[0].position.x).toBeCloseTo(-origin.x, 3)
+    // meshes are anchored at nodeCenter - origin: nodes near the ship sit at
+    // small offsets, so the f32 transform keeps sub-mm precision
+    const near = meshes.filter((m) => m.position.length() < 2000)
+    expect(near.length).toBeGreaterThan(0)
   })
 })

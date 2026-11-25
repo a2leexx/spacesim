@@ -178,8 +178,12 @@ function normalAt(body: Body, dir: Vec3, radius: number, eps: number): Vec3 {
   return norm(sub(dir, add(scale(tx, hx), scale(tz, hz))))
 }
 
-// Per-node mesh geometry. Stitching: where a neighbour is coarser (depth-1),
-// collapse this node's odd border vertices onto the chord between the even
+// Per-node mesh geometry, vertex positions rebased on the node center. f32
+// vertex buffers quantize at 6 cm near planet radius (6.4e5 m), which makes the
+// surface "boil" next to the ship; node-local coordinates stay below the node
+// size, so all f32 rounding happens at sub-mm scale. The double-precision
+// center is returned so the caller can anchor the mesh at center - origin.
+// Stitching: where a neighbour is coarser (depth-1), collapse this node's odd border vertices onto the chord between the even
 // border vertices (which coincide with the coarse neighbour's vertices). The
 // boundary then lies exactly on the neighbour's edge — watertight, with only
 // degenerate (invisible) triangles at the seam. Indices stay a uniform grid.
@@ -188,9 +192,10 @@ export function buildNodeGeometry(
   n: QNode,
   nd: [number, number, number, number],
   radius: number,
-): THREE.BufferGeometry {
+): { geometry: THREE.BufferGeometry; center: Vec3 } {
   const [u0, u1, v0, v1] = nodeUV(n)
   const count = (GRID + 1) * (GRID + 1)
+  const center = surfacePoint(body, nodeDir(n), radius)
   const pts: Vec3[] = new Array(count)
   const nrm: Vec3[] = new Array(count)
   const eps = Math.max(1, nodeSize(n, radius) / GRID)
@@ -213,9 +218,10 @@ export function buildNodeGeometry(
   const positions = new Float32Array(count * 3)
   const normals = new Float32Array(count * 3)
   for (let k = 0; k < count; k++) {
-    positions[k * 3] = pts[k].x
-    positions[k * 3 + 1] = pts[k].y
-    positions[k * 3 + 2] = pts[k].z
+    const local = sub(pts[k], center)
+    positions[k * 3] = local.x
+    positions[k * 3 + 1] = local.y
+    positions[k * 3 + 2] = local.z
     normals[k * 3] = nrm[k].x
     normals[k * 3 + 1] = nrm[k].y
     normals[k * 3 + 2] = nrm[k].z
@@ -234,7 +240,7 @@ export function buildNodeGeometry(
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3))
   geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3))
   geo.setIndex(indices)
-  return geo
+  return { geometry: geo, center }
 }
 
 const MAX_DEPTH = 18
@@ -242,9 +248,11 @@ const SPLIT_K = 2.5
 
 // Owns the visible quadtree meshes: selects LOD leaves each frame, caches node
 // geometry by (node + neighbour signature), and positions meshes relative to the
-// ship floating origin. Geometry is planet-centered.
+// ship floating origin. Geometry is node-local; the mesh anchors at the
+// double-precision node center minus the origin, so f32 never sees planet-scale
+// coordinates.
 export class PlanetQuadtree {
-  private cache = new Map<string, THREE.Mesh>()
+  private cache = new Map<string, { mesh: THREE.Mesh; center: Vec3 }>()
   private material = new THREE.MeshStandardMaterial({
     color: 0x6b8f3a,
     roughness: 1,
@@ -258,24 +266,25 @@ export class PlanetQuadtree {
     const radius = body.radius
     const shipPos = sub(game.ship.r, planetPos)
     const leaves = selectNodes(shipPos, radius, MAX_DEPTH, SPLIT_K)
-    const offset = sub(planetPos, origin)
     const active = new Set<string>()
     for (const n of leaves) {
       const nd = neighborDepths(n, leaves)
       const key = `${n.face}/${n.depth}/${n.ix}/${n.iz}/${nd.join(',')}`
       active.add(key)
-      let mesh = this.cache.get(key)
-      if (!mesh) {
-        mesh = new THREE.Mesh(buildNodeGeometry(body, n, nd, radius), this.material)
-        this.cache.set(key, mesh)
-        this.scene.add(mesh)
+      let entry = this.cache.get(key)
+      if (!entry) {
+        const { geometry, center } = buildNodeGeometry(body, n, nd, radius)
+        entry = { mesh: new THREE.Mesh(geometry, this.material), center }
+        this.cache.set(key, entry)
+        this.scene.add(entry.mesh)
       }
-      mesh.position.set(offset.x, offset.y, offset.z)
+      const pos = sub(add(planetPos, entry.center), origin)
+      entry.mesh.position.set(pos.x, pos.y, pos.z)
     }
-    for (const [key, mesh] of this.cache) {
+    for (const [key, entry] of this.cache) {
       if (!active.has(key)) {
-        this.scene.remove(mesh)
-        mesh.geometry.dispose()
+        this.scene.remove(entry.mesh)
+        entry.mesh.geometry.dispose()
         this.cache.delete(key)
       }
     }
