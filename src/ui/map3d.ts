@@ -60,8 +60,7 @@ export class Map3DView {
     this.scene.background = new THREE.Color(0x05070d)
     this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 1, 1e12)
     this.controls = new OrbitControls(this.camera, canvas)
-    this.controls.enableDamping = true
-    this.controls.dampingFactor = 0.08
+    this.controls.enableDamping = false
     this.controls.minDistance = 1e5
     this.controls.maxDistance = 1e16
 
