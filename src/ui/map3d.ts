@@ -42,7 +42,7 @@ export class Map3DView {
   private prevFocusPos: Vec3 | null = null
   private visible = false
   private needsCameraReset = true
-  private lastShipOrbitTime = -1
+  private lastShipOrbitMs = 0
   private game: Game | null = null
   private help: HTMLDivElement
 
@@ -176,7 +176,7 @@ export class Map3DView {
       this.setVec(v.real, p)
       this.setVec(v.label, p)
       v.label.scale.set(markerScale * 8, markerScale * 2, 1)
-      v.label.position.y += markerScale * 2.5
+      v.label.position.set(p.x, p.y + markerScale * 2.5, p.z)
 
       // Orbit line
       if (b.orbit && b.parent) {
@@ -205,8 +205,8 @@ export class Map3DView {
     this.shipMesh.scale.setScalar(shipDist * 0.008)
 
     // Ship osculating orbit vs HUD reference
-    if (game.time - this.lastShipOrbitTime > 0.5 || !this.shipOrbit) {
-      this.lastShipOrbitTime = game.time
+    if (performance.now() - this.lastShipOrbitMs > 500 || !this.shipOrbit) {
+      this.lastShipOrbitMs = performance.now()
       const ref = game.hudRef()
       const refPos = bodyPosition(world, ref.id, game.time)
       const refVel = bodyVelocity(world, ref.id, game.time)
@@ -215,6 +215,7 @@ export class Map3DView {
       if (this.shipOrbit) {
         this.scene.remove(this.shipOrbit)
         this.shipOrbit.geometry.dispose()
+        ;(this.shipOrbit.material as THREE.Material).dispose()
         this.shipOrbit = null
       }
       if (pts.length > 1) {
@@ -255,6 +256,7 @@ export class Map3DView {
     for (const b of game.fullWorld.bodies) {
       const p = sub(bodyPosition(game.fullWorld, b.id, game.time), focusPos)
       const v = new THREE.Vector3(p.x, p.y, p.z).project(this.camera)
+      if (v.z < -1 || v.z > 1) continue // behind the camera or outside the depth range
       out.push({
         body: b,
         x: ((v.x + 1) / 2) * window.innerWidth,
@@ -278,12 +280,35 @@ export class Map3DView {
     const hit = pickBody(this.screenPoints(), e.clientX, e.clientY)
     if (hit) {
       this.focusId = hit.id
+      this.prevFocusPos = null
       this.needsCameraReset = true
     }
   }
 
   dispose(): void {
     this.controls.dispose()
+    this.renderer.domElement.removeEventListener('click', this.onClick)
+    this.renderer.domElement.removeEventListener('dblclick', this.onDblClick)
+    for (const v of this.visuals.values()) {
+      for (const m of [v.marker, v.real]) {
+        m.geometry.dispose()
+        ;(m.material as THREE.Material).dispose()
+      }
+      ;(v.label.material as THREE.SpriteMaterial).map?.dispose()
+      ;(v.label.material as THREE.Material).dispose()
+    }
+    for (const line of this.orbitLines.values()) {
+      line.geometry.dispose()
+      ;(line.material as THREE.Material).dispose()
+    }
+    this.shipMesh.geometry.dispose()
+    ;(this.shipMesh.material as THREE.Material).dispose()
+    this.targetRing.geometry.dispose()
+    ;(this.targetRing.material as THREE.Material).dispose()
+    if (this.shipOrbit) {
+      this.shipOrbit.geometry.dispose()
+      ;(this.shipOrbit.material as THREE.Material).dispose()
+    }
     this.renderer.dispose()
     this.renderer.domElement.remove()
     this.help.remove()
