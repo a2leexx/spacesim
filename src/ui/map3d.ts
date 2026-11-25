@@ -54,6 +54,7 @@ export class Map3DView {
     canvas.style.position = 'fixed'
     canvas.style.inset = '0'
     canvas.style.display = 'none'
+    canvas.style.zIndex = '1'
     container.appendChild(canvas)
 
     this.scene.background = new THREE.Color(0x05070d)
@@ -103,7 +104,10 @@ export class Map3DView {
     this.visible = v
     this.renderer.domElement.style.display = v ? 'block' : 'none'
     this.help.style.display = v ? 'block' : 'none'
-    if (v) this.needsCameraReset = true
+    if (v) {
+      if (this.game) this.focusId = this.game.central.id
+      this.needsCameraReset = true
+    }
   }
 
   private visualFor(b: Body): BodyVisual {
@@ -133,7 +137,8 @@ export class Map3DView {
   update(game: Game): void {
     this.game = game
     const world = game.fullWorld
-    const focusPos = bodyPosition(world, this.focusId, game.time)
+    const focus = world.byId.get(this.focusId)!
+    const focusPos = bodyPosition(world, focus.id, game.time)
 
     if (this.prevFocusPos) {
       const dx = focusPos.x - this.prevFocusPos.x
@@ -146,12 +151,8 @@ export class Map3DView {
     this.prevFocusPos = focusPos
 
     if (this.needsCameraReset) {
-      let maxA = 2e10
-      for (const b of world.bodies) {
-        if (b.orbit && b.parent === this.focusId) maxA = Math.max(maxA, b.orbit.a)
-      }
-      const d = 4 * maxA
       const dir = norm({ x: 0.6, y: 0.8, z: 0.4 })
+      const d = Math.max(focus.radius * 12, 1e6)
       this.camera.position.set(dir.x * d, dir.y * d, dir.z * d)
       this.controls.target.set(0, 0, 0)
       this.needsCameraReset = false
