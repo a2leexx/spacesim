@@ -14,7 +14,7 @@ async function boot(): Promise<void> {
   app.innerHTML =
     '<div id="view"></div>' +
     '<pre id="hud"></pre>' +
-    '<div id="help">mouse: orbit/zoom · W/S pitch · A/D yaw · Q/E roll · Shift/Ctrl throttle · Z full · X cut · &lt;/&gt; warp · M map</div>'
+    '<div id="help">mouse: orbit/zoom · W/S pitch · A/D yaw · Q/E roll · Shift/Ctrl throttle · Z full · X cut · T sas · &lt;/&gt; warp · M map</div>'
 
   const scene = new SceneManager(document.querySelector<HTMLDivElement>('#view')!)
   const game = new Game(createUniverseWorld(), scene)
@@ -37,7 +37,7 @@ async function boot(): Promise<void> {
       const d = dist(game.ship.r, tp)
       targetLine = `target: ${game.target.name}   dist: ${(d / 1.496e10).toFixed(3)} AU`
     }
-    hud.update(h, game.warp, game.central.name, game.ship.throttle, targetLine)
+    hud.update(h, game.warp, game.central.name, game.ship.throttle, game.sas, targetLine)
 
     map.setVisible(game.view === 'map')
     if (game.view === 'map') map.update(game)
