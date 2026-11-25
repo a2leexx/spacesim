@@ -8,6 +8,7 @@ export interface Command {
   cut: boolean // X edge — cut engine (throttle to 0)
   warp: number // edge: -1 / 0 / +1
   map: boolean // edge
+  sasToggle: boolean // edge — T
 }
 
 export function defaultCommand(): Command {
@@ -21,6 +22,7 @@ export function defaultCommand(): Command {
     cut: false,
     warp: 0,
     map: false,
+    sasToggle: false,
   }
 }
 
@@ -55,6 +57,7 @@ export class Input {
     if (e.code === 'KeyZ') this.command.fullThrottle = true
     if (e.code === 'KeyX') this.command.cut = true
     if (e.code === 'KeyM') this.command.map = true
+    if (e.code === 'KeyT') this.command.sasToggle = true
     if (e.code === 'Space') e.preventDefault()
   }
 
@@ -74,6 +77,7 @@ export class Input {
     this.command.fullThrottle = false
     this.command.cut = false
     this.command.map = false
+    this.command.sasToggle = false
     return out
   }
 }
