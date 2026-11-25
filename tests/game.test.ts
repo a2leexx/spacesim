@@ -154,6 +154,27 @@ describe('Game', () => {
     expect(g.hudValues().apoapsis).toBeCloseTo(200e3, -2)
   })
 
+  it('HUD values follow a pinned reference body', () => {
+    const g = new Game(createM1World())
+    const star = g.fullWorld.byId.get('star1')!
+    g.refBody = star
+    g.frame(1 / 60)
+    expect(g.hudRef()).toBe(star)
+    expect(Number.isFinite(g.hudValues().apoapsis)).toBe(true)
+    const auto = new Game(createM1World())
+    auto.frame(1 / 60)
+    expect(auto.hudRef()).toBe(auto.central)
+  })
+
+  it('resetRef command returns HUD reference to auto', () => {
+    const g = new Game(createM1World())
+    g.refBody = g.fullWorld.byId.get('star1')!
+    g.command.resetRef = true
+    g.frame(1 / 60)
+    expect(g.refBody).toBeNull()
+    expect(g.hudRef()).toBe(g.central)
+  })
+
   it('warp coast after a retro burn never raises apoapsis (50-100 km)', () => {
     const g = new Game(createM1World())
     const pp = bodyPosition(g.fullWorld, '1a', 0)

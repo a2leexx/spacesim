@@ -46,6 +46,7 @@ export class Game {
   view: 'flight' | 'map' = 'flight'
   command: Command = defaultCommand()
   target: Body | null = null
+  refBody: Body | null = null
   sas = false
   private sasTarget: Quat
   private scene: SceneManager | null
@@ -95,6 +96,7 @@ export class Game {
       this.sas = !this.sas
       this.sasTarget = this.ship.attitude
     }
+    if (cmd.resetRef) this.refBody = null
     const manual = cmd.pitch !== 0 || cmd.yaw !== 0 || cmd.roll !== 0
     let torqueBody: Vec3
     if (manual) {
@@ -170,17 +172,23 @@ export class Game {
     this.command.cut = false
     this.command.map = false
     this.command.sasToggle = false
+    this.command.resetRef = false
+  }
+
+  hudRef(): Body {
+    return this.refBody ?? this.central
   }
 
   // HUD elements are relative to the central body, not the inertial frame.
   hudValues(): HudValues {
-    const cPos = bodyPosition(this.fullWorld, this.central.id, this.time)
-    const cVel = bodyVelocity(this.fullWorld, this.central.id, this.time)
+    const ref = this.hudRef()
+    const cPos = bodyPosition(this.fullWorld, ref.id, this.time)
+    const cVel = bodyVelocity(this.fullWorld, ref.id, this.time)
     return computeHud(
       sub(this.ship.r, cPos),
       sub(this.ship.v, cVel),
-      this.central.mu,
-      this.central.radius,
+      ref.mu,
+      ref.radius,
     )
   }
 }

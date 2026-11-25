@@ -9,6 +9,7 @@ export interface Command {
   warp: number // edge: -1 / 0 / +1
   map: boolean // edge
   sasToggle: boolean // edge — T
+  resetRef: boolean // edge — Backquote
 }
 
 export function defaultCommand(): Command {
@@ -23,6 +24,7 @@ export function defaultCommand(): Command {
     warp: 0,
     map: false,
     sasToggle: false,
+    resetRef: false,
   }
 }
 
@@ -58,6 +60,7 @@ export class Input {
     if (e.code === 'KeyX') this.command.cut = true
     if (e.code === 'KeyM') this.command.map = true
     if (e.code === 'KeyT') this.command.sasToggle = true
+    if (e.code === 'Backquote') this.command.resetRef = true
     if (e.code === 'Space') e.preventDefault()
   }
 
@@ -78,6 +81,7 @@ export class Input {
     this.command.cut = false
     this.command.map = false
     this.command.sasToggle = false
+    this.command.resetRef = false
     return out
   }
 }
