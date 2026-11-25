@@ -4,7 +4,7 @@ import { createUniverseWorld } from './content/world'
 import { SceneManager } from './render/scene'
 import { Input } from './ui/input'
 import { Hud } from './ui/hud'
-import { MapView } from './ui/map'
+import { Map3DView } from './ui/map3d'
 import { dist } from './sim/vec3'
 import { bodyPosition } from './sim/world'
 
@@ -18,7 +18,7 @@ async function boot(): Promise<void> {
 
   const scene = new SceneManager(document.querySelector<HTMLDivElement>('#view')!)
   const game = new Game(createUniverseWorld(), scene)
-  const map = new MapView(app)
+  const map = new Map3DView(app)
   const input = new Input()
   input.attach()
   const hud = new Hud(document.querySelector<HTMLPreElement>('#hud')!)
