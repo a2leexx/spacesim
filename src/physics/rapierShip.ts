@@ -89,7 +89,9 @@ export class RapierShip {
       { x: state.attitude.x, y: state.attitude.y, z: state.attitude.z, w: state.attitude.w },
       true,
     )
-    this.body.setAngvel({ x: state.omega.x, y: state.omega.y, z: state.omega.z }, true)
+    // ShipState.omega is body-frame; Rapier angvel is world-frame.
+    const angvel = quatRotate(state.attitude, state.omega)
+    this.body.setAngvel({ x: angvel.x, y: angvel.y, z: angvel.z }, true)
     this.groundBody.setTranslation(
       { x: this.groundLocal.x, y: this.groundLocal.y, z: this.groundLocal.z },
       true,
@@ -188,12 +190,18 @@ export class RapierShip {
     const lv = this.body.linvel()
     const rot = this.body.rotation()
     const av = this.body.angvel()
+    const attitude: Quat = { w: rot.w, x: rot.x, y: rot.y, z: rot.z }
+    // world angvel → body-frame omega (the ShipState convention)
+    const omega = quatRotate(
+      { w: attitude.w, x: -attitude.x, y: -attitude.y, z: -attitude.z },
+      v3(av.x, av.y, av.z),
+    )
     return {
       ...this.params,
       r: add(this.origin, v3(t.x, t.y, t.z)),
       v: add(this.frameVel, v3(lv.x, lv.y, lv.z)),
-      attitude: { w: rot.w, x: rot.x, y: rot.y, z: rot.z },
-      omega: v3(av.x, av.y, av.z),
+      attitude,
+      omega,
     }
   }
 

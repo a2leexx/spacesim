@@ -92,6 +92,21 @@ describe('RapierShip', () => {
     expect(st.omega.x).toBeCloseTo(0.3, 6)
   })
 
+  it('omega is body-frame: roll about the long axis keeps the thrust axis fixed', () => {
+    const rs = new RapierShip(1000)
+    const st0 = shipState(v3(0, 1000, 0), v3(0, 0, 0), UPRIGHT)
+    st0.omega = v3(0, 0, 1) // body-frame roll about the thrust axis
+    rs.seed(st0)
+    // roll about the long axis: the world-frame thrust axis (+Y at UPRIGHT)
+    // must not move. If omega were fed to Rapier as a world vector, the ship
+    // would tumble about world Z and the thrust axis would swing toward -X.
+    for (let i = 0; i < 10; i++) rs.step(1 / 60, v3(0, 0, 0), 0, v3(0, 0, 0))
+    const st = rs.state()
+    const thrust = quatRotate(st.attitude, v3(0, 0, 1))
+    expect(Math.abs(thrust.x)).toBeLessThan(0.05)
+    expect(thrust.y).toBeGreaterThan(0.99)
+  })
+
   it('torque spins the ship up', () => {
     const rs = new RapierShip(1000)
     rs.seed(shipState(v3(0, 1000, 0), v3(0, 0, 0)))
