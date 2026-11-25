@@ -176,4 +176,66 @@ describe('Game', () => {
     }
     expect(maxApo).toBeLessThanOrEqual(apo0 * 1.02)
   })
+
+  it('T toggles SAS', () => {
+    const g = new Game(createM1World())
+    g.command.sasToggle = true
+    g.frame(0.05)
+    expect(g.sas).toBe(true)
+    g.command.sasToggle = true
+    g.frame(0.05)
+    expect(g.sas).toBe(false)
+  })
+
+  it('manual input spins the ship up; SAS damps rotation near the surface (Rapier)', () => {
+    const g = new Game(createM1World())
+    setOrbit(g, 200e3) // in orbit: Rapier active, no ground contact
+    ;(g as unknown as { rapierActive: boolean }).rapierActive = false
+    g.command.pitch = 1
+    for (let i = 0; i < 30; i++) g.frame(1 / 60)
+    expect(g.ship.omega.x).toBeGreaterThan(0.1)
+    g.command.pitch = 0
+    g.command.sasToggle = true
+    g.frame(1 / 60)
+    for (let i = 0; i < 300; i++) g.frame(1 / 60)
+    expect(len(g.ship.omega)).toBeLessThan(0.05)
+  })
+
+  it('SAS holds attitude on warp (cruise integrator)', () => {
+    const g = new Game(createM1World())
+    setOrbit(g, 200e3)
+    g.ship.omega = v3(0.4, -0.2, 0.1)
+    g.requestedWarp = 50
+    g.command.sasToggle = true
+    g.frame(1 / 60)
+    expect(g.warp).toBe(50)
+    const target = g.ship.attitude
+    for (let i = 0; i < 300; i++) g.frame(1 / 60)
+    expect(len(g.ship.omega)).toBeLessThan(0.05)
+    const d = Math.abs(
+      g.ship.attitude.w * target.w + g.ship.attitude.x * target.x +
+      g.ship.attitude.y * target.y + g.ship.attitude.z * target.z,
+    )
+    expect(2 * Math.acos(Math.min(1, d))).toBeLessThan(0.05)
+  })
+
+  it('manual input overrides SAS and SAS holds the new attitude after release', () => {
+    const g = new Game(createM1World())
+    setOrbit(g, 200e3)
+    ;(g as unknown as { rapierActive: boolean }).rapierActive = false // re-seed Rapier at the orbit
+    g.command.sasToggle = true
+    g.frame(1 / 60)
+    const before = { ...g.ship.attitude }
+    g.command.pitch = 1
+    for (let i = 0; i < 30; i++) g.frame(1 / 60)
+    expect(g.ship.omega.x).toBeGreaterThan(0.05)
+    g.command.pitch = 0
+    for (let i = 0; i < 300; i++) g.frame(1 / 60)
+    expect(len(g.ship.omega)).toBeLessThan(0.05)
+    const d = Math.abs(
+      g.ship.attitude.w * before.w + g.ship.attitude.x * before.x +
+      g.ship.attitude.y * before.y + g.ship.attitude.z * before.z,
+    )
+    expect(2 * Math.acos(Math.min(1, d))).toBeGreaterThan(0.1) // new attitude, not the old one
+  })
 })

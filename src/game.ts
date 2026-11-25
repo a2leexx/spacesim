@@ -1,4 +1,4 @@
-import { v3, add, sub, scale, len, norm } from './sim/vec3'
+import { v3, add, sub, scale, len, norm, type Vec3 } from './sim/vec3'
 import {
   createWorld,
   bodyPosition,
@@ -10,14 +10,14 @@ import { accelerationAt } from './sim/gravity'
 import { dragAccel } from './sim/atmosphere'
 import { integrate } from './sim/integrator'
 import { clampWarp, WARP_STEPS } from './sim/timewarp'
-import { integrateAttitude, quatFromAxisAngle, type ShipState } from './sim/ship'
+import { integrateAttitude, integrateOmega, quatFromAxisAngle, type Quat, type ShipState } from './sim/ship'
+import { sasTorque, RCS_TORQUE, SHIP_INERTIA } from './sim/rcs'
 import type { Body } from './sim/body'
 import { RapierShip, SHIP_HALF_HEIGHT } from './physics/rapierShip'
 import { defaultCommand, type Command } from './ui/input'
 import { computeHud, type HudValues } from './ui/hud'
 import type { SceneManager } from './render/scene'
 
-const ATTITUDE_RATE = 1.0 // rad/s at full deflection
 // Rapier owns the ship at x1 within a body's vicinity (velocity floating origin
 // keeps local speed small). Far cruise uses the float64 integrator (f32-safe).
 const SURFACE_ALT = 1e6
@@ -46,6 +46,8 @@ export class Game {
   view: 'flight' | 'map' = 'flight'
   command: Command = defaultCommand()
   target: Body | null = null
+  sas = false
+  private sasTarget: Quat
   private scene: SceneManager | null
 
   constructor(world: World, scene: SceneManager | null = null) {
@@ -72,6 +74,7 @@ export class Game {
     this.rapier.seed({ ...this.ship, r: localR, v: v3(0, 0, 0) })
     this.rapier.buildGround(this.central, v3(0, this.central.radius, 0))
     this.rapierActive = true
+    this.sasTarget = this.ship.attitude
   }
 
   private makeDynWorld(b: Body): World {
@@ -88,8 +91,20 @@ export class Game {
     if (cmd.warp < 0) this.requestedWarp = nextWarpStep(this.requestedWarp, -1)
     if (cmd.map) this.view = this.view === 'flight' ? 'map' : 'flight'
 
-    const omega = v3(cmd.pitch * ATTITUDE_RATE, cmd.yaw * ATTITUDE_RATE, cmd.roll * ATTITUDE_RATE)
-    this.ship.attitude = integrateAttitude(this.ship.attitude, omega, dtReal)
+    if (cmd.sasToggle) {
+      this.sas = !this.sas
+      this.sasTarget = this.ship.attitude
+    }
+    const manual = cmd.pitch !== 0 || cmd.yaw !== 0 || cmd.roll !== 0
+    let torqueBody: Vec3
+    if (manual) {
+      torqueBody = v3(cmd.pitch * RCS_TORQUE.x, cmd.yaw * RCS_TORQUE.y, cmd.roll * RCS_TORQUE.z)
+      if (this.sas) this.sasTarget = this.ship.attitude // SAS keeps the new attitude after release
+    } else if (this.sas) {
+      torqueBody = sasTorque(this.ship.attitude, this.ship.omega, this.sasTarget)
+    } else {
+      torqueBody = v3(0, 0, 0)
+    }
 
     const dom = dominantBody(this.fullWorld, this.ship.r, this.time)
     this.central = dom
@@ -116,7 +131,7 @@ export class Game {
       const drag = dragAccel(dom.atmosphere, localAlt, cur.v, this.ship.dragCoef)
       const accelWorld = add(g, drag)
       const thrustAccel = this.ship.throttle * this.ship.thrustAccel
-      this.rapier.step(dtReal, accelWorld, thrustAccel, this.ship.attitude)
+      this.rapier.step(dtReal, accelWorld, thrustAccel, torqueBody)
       const st = this.rapier.state()
       this.time += dtReal
       const ppNew = bodyPosition(this.fullWorld, dom.id, this.time)
@@ -124,6 +139,7 @@ export class Game {
       this.ship.r = add(ppNew, st.r)
       this.ship.v = add(pvNew, st.v)
       this.ship.attitude = st.attitude
+      this.ship.omega = st.omega
       // The 200 m ground patch is local; recenter it under the ship when it
       // travels laterally, otherwise sideways flight leaves the patch and falls
       // through. Rebuild well inside the patch half-span (100 m).
@@ -143,6 +159,8 @@ export class Game {
       this.ship.r = res.r
       this.ship.v = res.v
       this.time = res.t
+      this.ship.omega = integrateOmega(this.ship.omega, torqueBody, SHIP_INERTIA, dtReal)
+      this.ship.attitude = integrateAttitude(this.ship.attitude, this.ship.omega, dtReal)
     }
 
     this.warp = warp
@@ -151,6 +169,7 @@ export class Game {
     this.command.fullThrottle = false
     this.command.cut = false
     this.command.map = false
+    this.command.sasToggle = false
   }
 
   // HUD elements are relative to the central body, not the inertial frame.

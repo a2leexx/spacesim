@@ -50,6 +50,15 @@ export function integrateAttitude(q: Quat, omega: Vec3, dt: number): Quat {
   return quatNormalize(quatMul(q, dq))
 }
 
+// Explicit Euler step for angular velocity under a body-frame torque.
+export function integrateOmega(omega: Vec3, torqueBody: Vec3, inertia: Vec3, dt: number): Vec3 {
+  return v3(
+    omega.x + (torqueBody.x / inertia.x) * dt,
+    omega.y + (torqueBody.y / inertia.y) * dt,
+    omega.z + (torqueBody.z / inertia.z) * dt,
+  )
+}
+
 // Ship thrust axis is local +Z.
 export function quatRotate(q: Quat, v: Vec3): Vec3 {
   const qv = v3(q.x, q.y, q.z)
