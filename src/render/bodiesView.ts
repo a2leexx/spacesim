@@ -3,15 +3,11 @@ import { sub, type Vec3 } from '../sim/vec3'
 import { bodyPosition, type World } from '../sim/world'
 import type { Body } from '../sim/body'
 import type { Game } from '../game'
+import { bodyColor } from './appearance'
 
 // Non-star bodies other than the central one (the quadtree renders that).
 export function distantBodies(world: World, centralId: string): Body[] {
   return world.bodies.filter((b) => b.kind !== 'star' && b.id !== centralId)
-}
-
-const COLORS: Record<string, number> = {
-  planet: 0x7f9fc4,
-  moon: 0x9a9a9a,
 }
 
 // Distant planets/moons as plain spheres at their true positions, so flying
@@ -27,7 +23,7 @@ export class BodiesView {
       let mesh = this.meshes.get(b.id)
       if (!mesh) {
         const mat = new THREE.MeshStandardMaterial({
-          color: COLORS[b.kind] ?? 0x9a9a9a,
+          color: bodyColor(b),
           roughness: 1,
         })
         mesh = new THREE.Mesh(new THREE.SphereGeometry(b.radius, 32, 16), mat)

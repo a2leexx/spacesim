@@ -26,6 +26,7 @@ export interface Body {
   orbit: Orbit | null
   spin: number
   atmosphere: Atmosphere | null
+  appearance?: { color: number }
   position?: Vec3 // fixed position for root bodies (stars)
 }
 

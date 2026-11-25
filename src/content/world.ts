@@ -29,6 +29,7 @@ export function createM1World(): World {
       orbit: { a: 1.496e10, e: 0, i: 0, phase0: 0 },
       spin: 0,
       atmosphere: { rho0: 1.2, H: 5000, top: 100000 },
+      appearance: { color: 0x6b8f3a },
     },
   ]
   return createWorld(bodies)
@@ -48,6 +49,7 @@ export function createUniverseWorld(): World {
       id: '2a', name: '2a', kind: 'planet', mu: 3.986e12, radius: 6.371e5,
       parent: 'star2', orbit: { a: 10 * AU, e: 0, i: 0, phase0: 0.8 }, spin: 0,
       atmosphere: { rho0: 1.0, H: 5000, top: 90000 },
+      appearance: { color: 0x7f9fc4 },
     },
     {
       id: 'star3', name: 'Star 3', kind: 'star', mu: 1.1e20, radius: 6.0e7,
@@ -58,6 +60,7 @@ export function createUniverseWorld(): World {
       id: '3a', name: '3a', kind: 'planet', mu: 3.2e12, radius: 6.0e5,
       parent: 'star3', orbit: { a: 10 * AU, e: 0, i: 0, phase0: 2.0 }, spin: 0,
       atmosphere: null,
+      appearance: { color: 0x9a8fb4 },
     },
   ]
   return createWorld([...home.bodies, ...extra])
@@ -88,6 +91,7 @@ export function createHomeWorld(): World {
       orbit: { a: 1 * AU, e: 0, i: 0, phase0: 0 },
       spin: 0,
       atmosphere: { rho0: 1.2, H: 5000, top: 100000 },
+      appearance: { color: 0x6b8f3a },
     },
     {
       id: '1b',
@@ -99,6 +103,7 @@ export function createHomeWorld(): World {
       orbit: { a: 1.5 * AU, e: 0, i: 0, phase0: 1.2 },
       spin: 0,
       atmosphere: { rho0: 0.3, H: 4000, top: 60000 },
+      appearance: { color: 0xb48a5a },
     },
     {
       id: '1c',
@@ -110,6 +115,7 @@ export function createHomeWorld(): World {
       orbit: { a: 2 * AU, e: 0, i: 0, phase0: 2.5 },
       spin: 0,
       atmosphere: null,
+      appearance: { color: 0x8a8f99 },
     },
     {
       id: '1a-1',

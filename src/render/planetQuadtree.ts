@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { v3, add, sub, scale, norm, len, cross, type Vec3 } from '../sim/vec3'
 import { surfaceHeight } from '../sim/noise'
+import { bodyColor } from './appearance'
 import type { Body } from '../sim/body'
 import type { Game } from '../game'
 
@@ -263,6 +264,7 @@ export class PlanetQuadtree {
 
   update(game: Game, planetPos: Vec3, origin: Vec3): void {
     const body = game.central
+    this.material.color.set(bodyColor(body))
     const radius = body.radius
     const shipPos = sub(game.ship.r, planetPos)
     const leaves = selectNodes(shipPos, radius, MAX_DEPTH, SPLIT_K)
