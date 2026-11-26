@@ -12,6 +12,7 @@ import { integrate } from './sim/integrator'
 import { clampWarp, WARP_STEPS } from './sim/timewarp'
 import { integrateAttitude, integrateOmega, quatFromAxisAngle, type Quat, type ShipState } from './sim/ship'
 import { sasTorque, RCS_TORQUE, SHIP_INERTIA } from './sim/rcs'
+import { orbitSasTarget, type OrbitSasMode } from './sim/sas'
 import type { Body } from './sim/body'
 import { RapierShip, SHIP_HALF_HEIGHT } from './physics/rapierShip'
 import { defaultCommand, type Command } from './ui/input'
@@ -48,6 +49,7 @@ export class Game {
   target: Body | null = null
   refBody: Body | null = null
   sas = false
+  sasMode: 'hold' | OrbitSasMode | null = null
   private sasTarget: Quat
   private scene: SceneManager | null
 
@@ -94,24 +96,43 @@ export class Game {
 
     if (cmd.sasToggle) {
       this.sas = !this.sas
+      this.sasMode = this.sas ? 'hold' : null
       this.sasTarget = this.ship.attitude
     }
-    if (cmd.resetRef) this.refBody = null
-    const manual = cmd.pitch !== 0 || cmd.yaw !== 0 || cmd.roll !== 0
-    let torqueBody: Vec3
-    if (manual) {
-      torqueBody = v3(cmd.pitch * RCS_TORQUE.x, cmd.yaw * RCS_TORQUE.y, cmd.roll * RCS_TORQUE.z)
-      if (this.sas) this.sasTarget = this.ship.attitude // SAS keeps the new attitude after release
-    } else if (this.sas) {
-      torqueBody = sasTorque(this.ship.attitude, this.ship.omega, this.sasTarget)
-    } else {
-      torqueBody = v3(0, 0, 0)
+    if (cmd.sasMode) {
+      if (this.sas && this.sasMode === cmd.sasMode) {
+        this.sas = false
+        this.sasMode = null
+      } else {
+        this.sas = true
+        this.sasMode = cmd.sasMode
+      }
     }
+    if (cmd.resetRef) this.refBody = null
 
     const dom = dominantBody(this.fullWorld, this.ship.r, this.time)
     this.central = dom
     const planetPos = bodyPosition(this.fullWorld, dom.id, this.time)
     const planetVel = bodyVelocity(this.fullWorld, dom.id, this.time)
+    if (this.sas && this.sasMode !== 'hold') {
+      const target = orbitSasTarget(
+        this.sasMode!,
+        sub(this.ship.r, planetPos),
+        sub(this.ship.v, planetVel),
+      )
+      if (target) this.sasTarget = target
+    }
+
+    const manual = cmd.pitch !== 0 || cmd.yaw !== 0 || cmd.roll !== 0
+    let torqueBody: Vec3
+    if (manual) {
+      torqueBody = v3(cmd.pitch * RCS_TORQUE.x, cmd.yaw * RCS_TORQUE.y, cmd.roll * RCS_TORQUE.z)
+      if (this.sas && this.sasMode === 'hold') this.sasTarget = this.ship.attitude // SAS keeps the new attitude after release
+    } else if (this.sas) {
+      torqueBody = sasTorque(this.ship.attitude, this.ship.omega, this.sasTarget)
+    } else {
+      torqueBody = v3(0, 0, 0)
+    }
     const alt = len(sub(this.ship.r, planetPos)) - dom.radius
     const underThrust = this.ship.throttle > 0
     const warp = clampWarp(this.requestedWarp, alt, underThrust)
@@ -172,6 +193,7 @@ export class Game {
     this.command.cut = false
     this.command.map = false
     this.command.sasToggle = false
+    this.command.sasMode = null
     this.command.resetRef = false
   }
 

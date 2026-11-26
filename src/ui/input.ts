@@ -1,3 +1,5 @@
+import type { OrbitSasMode } from '../sim/sas'
+
 export interface Command {
   pitch: number
   yaw: number
@@ -9,6 +11,7 @@ export interface Command {
   warp: number // edge: -1 / 0 / +1
   map: boolean // edge
   sasToggle: boolean // edge — T
+  sasMode: OrbitSasMode | null // edge — G/N/R, with Shift for opposite direction
   resetRef: boolean // edge — Backquote
 }
 
@@ -24,6 +27,7 @@ export function defaultCommand(): Command {
     warp: 0,
     map: false,
     sasToggle: false,
+    sasMode: null,
     resetRef: false,
   }
 }
@@ -53,6 +57,7 @@ export class Input {
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
+    if (e.repeat) return
     this.pressed.add(e.code)
     if (e.code === 'Period') this.command.warp = 1
     if (e.code === 'Comma') this.command.warp = -1
@@ -60,6 +65,9 @@ export class Input {
     if (e.code === 'KeyX') this.command.cut = true
     if (e.code === 'KeyM') this.command.map = true
     if (e.code === 'KeyT') this.command.sasToggle = true
+    if (e.code === 'KeyG') this.command.sasMode = e.shiftKey ? 'retrograde' : 'prograde'
+    if (e.code === 'KeyN') this.command.sasMode = e.shiftKey ? 'antinormal' : 'normal'
+    if (e.code === 'KeyR') this.command.sasMode = e.shiftKey ? 'radial-in' : 'radial-out'
     if (e.code === 'Backquote') this.command.resetRef = true
     if (e.code === 'Space') e.preventDefault()
   }
@@ -81,6 +89,7 @@ export class Input {
     this.command.cut = false
     this.command.map = false
     this.command.sasToggle = false
+    this.command.sasMode = null
     this.command.resetRef = false
     return out
   }

@@ -36,9 +36,10 @@ const fmtTime = (s: number): string => {
 export class Hud {
   constructor(private el: HTMLElement) {}
 
-  update(h: HudValues, warp: number, bodyName: string, throttle: number, sas: boolean, targetLine = ''): void {
+  update(h: HudValues, warp: number, bodyName: string, throttle: number, sasMode: string | null, targetLine = ''): void {
+    const sasLabel = sasMode ? `   SAS ${sasMode.replaceAll('-', ' ').toUpperCase()}` : ''
     this.el.textContent =
-      `body: ${bodyName}   warp: x${warp}   thr: ${(throttle * 100).toFixed(0)}%${sas ? '   SAS' : ''}\n` +
+      `body: ${bodyName}   warp: x${warp}   thr: ${(throttle * 100).toFixed(0)}%${sasLabel}\n` +
       `alt: ${fmt(h.altitude)}   spd: ${fmt(h.speed)}\n` +
       `apo: ${fmt(h.apoapsis)}   peri: ${fmt(h.periapsis)}   T: ${fmtTime(h.period)}` +
       (targetLine ? `\n${targetLine}` : '')

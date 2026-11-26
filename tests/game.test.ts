@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeAll } from 'vitest'
 import RAPIER from '@dimforge/rapier3d-compat'
-import { v3, len, sub, add, norm, scale } from '../src/sim/vec3'
+import { v3, len, sub, add, norm, scale, dot } from '../src/sim/vec3'
 import { mapKeys } from '../src/ui/input'
+import { quatRotate } from '../src/sim/ship'
 import { computeHud } from '../src/ui/hud'
 import { Game } from '../src/game'
 import { SHIP_HALF_HEIGHT } from '../src/physics/rapierShip'
@@ -258,5 +259,65 @@ describe('Game', () => {
       g.ship.attitude.y * before.y + g.ship.attitude.z * before.z,
     )
     expect(2 * Math.acos(Math.min(1, d))).toBeGreaterThan(0.1) // new attitude, not the old one
+  })
+
+  it('selects orbit SAS modes, toggles the active mode off, and T selects hold', () => {
+    const g = new Game(createM1World())
+    for (const mode of ['prograde', 'retrograde', 'normal', 'antinormal', 'radial-out', 'radial-in'] as const) {
+      g.command.sasMode = mode
+      g.frame(1 / 60)
+      expect(g.sas).toBe(true)
+      expect(g.sasMode).toBe(mode)
+    }
+    g.command.sasMode = 'radial-in'
+    g.frame(1 / 60)
+    expect(g.sas).toBe(false)
+    expect(g.sasMode).toBeNull()
+    g.command.sasToggle = true
+    g.frame(1 / 60)
+    expect(g.sas).toBe(true)
+    expect(g.sasMode).toBe('hold')
+  })
+
+  it('tracks prograde as orbital velocity changes', () => {
+    const g = new Game(createM1World())
+    setOrbit(g, 200e3)
+    ;(g as unknown as { rapierActive: boolean }).rapierActive = false
+    g.command.sasMode = 'prograde'
+    g.frame(1 / 60)
+    for (let i = 0; i < 300; i++) g.frame(1 / 60)
+    let velocity = norm(sub(g.ship.v, bodyVelocity(g.fullWorld, g.central.id, g.time)))
+    expect(dot(quatRotate(g.ship.attitude, v3(0, 0, 1)), velocity)).toBeGreaterThan(0.999)
+
+    const planetVel = bodyVelocity(g.fullWorld, g.central.id, g.time)
+    g.ship.v = add(planetVel, v3(0, 0, velocity.y * len(sub(g.ship.v, planetVel))))
+    for (let i = 0; i < 300; i++) g.frame(1 / 60)
+    velocity = norm(sub(g.ship.v, bodyVelocity(g.fullWorld, g.central.id, g.time)))
+    expect(dot(quatRotate(g.ship.attitude, v3(0, 0, 1)), velocity)).toBeGreaterThan(0.999)
+  })
+
+  it('returns to the orbit direction after manual input', () => {
+    const g = new Game(createM1World())
+    setOrbit(g, 200e3)
+    ;(g as unknown as { rapierActive: boolean }).rapierActive = false
+    g.command.sasMode = 'normal'
+    g.frame(1 / 60)
+    g.command.pitch = 1
+    for (let i = 0; i < 30; i++) g.frame(1 / 60)
+    g.command.pitch = 0
+    for (let i = 0; i < 300; i++) g.frame(1 / 60)
+    expect(g.sasMode).toBe('normal')
+    expect(quatRotate(g.ship.attitude, v3(0, 0, 1)).z).toBeGreaterThan(0.999)
+  })
+
+  it('keeps the previous attitude target for a degenerate orbit basis', () => {
+    const g = new Game(createM1World())
+    const initial = { ...g.ship.attitude }
+    g.ship.v = bodyVelocity(g.fullWorld, g.central.id, g.time)
+    g.command.sasMode = 'prograde'
+    for (let i = 0; i < 300; i++) g.frame(1 / 60)
+    expect(Object.values(g.ship.attitude).every(Number.isFinite)).toBe(true)
+    expect(Object.values(g.ship.omega).every(Number.isFinite)).toBe(true)
+    expect(dot(quatRotate(g.ship.attitude, v3(0, 0, 1)), quatRotate(initial, v3(0, 0, 1)))).toBeGreaterThan(0.999)
   })
 })
