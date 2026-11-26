@@ -40,7 +40,6 @@ export class Map3DView {
   private shipOrbit: THREE.Line | null = null
   private targetRing: THREE.Mesh
   private focusId = 'star1'
-  private prevFocusPos: Vec3 | null = null
   private visible = false
   private needsCameraReset = true
   private lastShipOrbitMs = 0
@@ -145,16 +144,6 @@ export class Map3DView {
     const focus = world.byId.get(this.focusId)!
     const focusPos = bodyPosition(world, focus.id, game.time)
 
-    if (this.prevFocusPos) {
-      const dx = focusPos.x - this.prevFocusPos.x
-      const dy = focusPos.y - this.prevFocusPos.y
-      const dz = focusPos.z - this.prevFocusPos.z
-      this.camera.position.x -= dx
-      this.camera.position.y -= dy
-      this.camera.position.z -= dz
-    }
-    this.prevFocusPos = focusPos
-
     const star = systemStar(world, focus)
     const starPos = bodyPosition(world, star.id, game.time)
     const toStar = norm(sub(starPos, focusPos))
@@ -187,6 +176,9 @@ export class Map3DView {
       this.setVec(v.marker, p)
       this.setVec(v.real, p)
       this.setVec(v.label, p)
+      if (b === focus) {
+      console.log(focusPos, p);
+      }
       v.label.scale.set(markerScale * 8, markerScale * 2, 1)
       v.label.position.set(p.x, p.y + markerScale * 2.5, p.z)
 
@@ -292,7 +284,6 @@ export class Map3DView {
     const hit = pickBody(this.screenPoints(), e.clientX, e.clientY)
     if (hit) {
       this.focusId = hit.id
-      this.prevFocusPos = null
     }
   }
 
