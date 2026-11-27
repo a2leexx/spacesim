@@ -1,26 +1,49 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>spacesim</title>
-    <style>
-      html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
-      #view { position: fixed; inset: 0; }
-      #hud {
-        position: fixed; top: 12px; left: 12px; margin: 0;
-        color: #9ef0a0; font: 13px/1.5 ui-monospace, monospace;
-        text-shadow: 0 0 4px #000; white-space: pre; pointer-events: none;
-        z-index: 2;
-      }
-      #help {
-        position: fixed; bottom: 10px; left: 12px;
-        color: #8899aa; font: 12px ui-monospace, monospace; pointer-events: none;
-      }
-    </style>
-  </head>
-  <body>
-    <div id="app"></div>
-    <script type="module" src="/src/main.ts"></script>
-  </body>
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>spacesim</title>
+        <style>
+            html,
+            body {
+                margin: 0;
+                height: 100%;
+                overflow: hidden;
+                background: #000;
+            }
+            #view {
+                position: fixed;
+                inset: 0;
+            }
+            #hud {
+                position: fixed;
+                top: 12px;
+                left: 12px;
+                margin: 0;
+                color: #9ef0a0;
+                font:
+                    13px/1.5 ui-monospace,
+                    monospace;
+                text-shadow: 0 0 4px #000;
+                white-space: pre;
+                pointer-events: none;
+                z-index: 2;
+            }
+            #help {
+                position: fixed;
+                bottom: 10px;
+                left: 12px;
+                color: #8899aa;
+                font:
+                    12px ui-monospace,
+                    monospace;
+                pointer-events: none;
+            }
+        </style>
+    </head>
+    <body>
+        <div id="app"></div>
+        <script type="module" src="/src/main.ts"></script>
+    </body>
 </html>

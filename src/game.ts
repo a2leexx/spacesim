@@ -1,217 +1,216 @@
-import { v3, add, sub, scale, len, norm, type Vec3 } from './sim/vec3'
+import { v3, add, sub, scale, len, norm, type Vec3 } from './sim/vec3';
+import { createWorld, bodyPosition, bodyVelocity, dominantBody, type World } from './sim/world';
+import { accelerationAt } from './sim/gravity';
+import { dragAccel } from './sim/atmosphere';
+import { integrate } from './sim/integrator';
+import { clampWarp, WARP_STEPS } from './sim/timewarp';
 import {
-  createWorld,
-  bodyPosition,
-  bodyVelocity,
-  dominantBody,
-  type World,
-} from './sim/world'
-import { accelerationAt } from './sim/gravity'
-import { dragAccel } from './sim/atmosphere'
-import { integrate } from './sim/integrator'
-import { clampWarp, WARP_STEPS } from './sim/timewarp'
-import { integrateAttitude, integrateOmega, quatFromAxisAngle, type Quat, type ShipState } from './sim/ship'
-import { sasTorque, RCS_TORQUE, SHIP_INERTIA } from './sim/rcs'
-import { orbitSasTarget, type OrbitSasMode } from './sim/sas'
-import type { Body } from './sim/body'
-import { RapierShip, SHIP_HALF_HEIGHT } from './physics/rapierShip'
-import { defaultCommand, type Command } from './ui/input'
-import { computeHud, type HudValues } from './ui/hud'
-import type { SceneManager } from './render/scene'
+    integrateAttitude,
+    integrateOmega,
+    quatFromAxisAngle,
+    type Quat,
+    type ShipState,
+} from './sim/ship';
+import { sasTorque, RCS_TORQUE, SHIP_INERTIA } from './sim/rcs';
+import { orbitSasTarget, type OrbitSasMode } from './sim/sas';
+import type { Body } from './sim/body';
+import { RapierShip, SHIP_HALF_HEIGHT } from './physics/rapierShip';
+import { defaultCommand, type Command } from './ui/input';
+import { computeHud, type HudValues } from './ui/hud';
+import type { SceneManager } from './render/scene';
 
 // Rapier owns the ship at x1 within a body's vicinity (velocity floating origin
 // keeps local speed small). Far cruise uses the float64 integrator (f32-safe).
-const SURFACE_ALT = 1e6
+const SURFACE_ALT = 1e6;
 
 function nextWarpStep(current: number, dir: number): number {
-  let i = WARP_STEPS.indexOf(current)
-  if (i < 0) i = 0
-  i = Math.min(WARP_STEPS.length - 1, Math.max(0, i + dir))
-  return WARP_STEPS[i]
+    let i = WARP_STEPS.indexOf(current);
+    if (i < 0) i = 0;
+    i = Math.min(WARP_STEPS.length - 1, Math.max(0, i + dir));
+    return WARP_STEPS[i];
 }
 
 // Ship state is stored in the inertial world frame. Near a surface at x1 the
 // ship is handed to Rapier in a planet-centered co-moving local frame; in cruise
 // (or on warp) it is propagated by float64 leapfrog in the summed field.
 export class Game {
-  readonly fullWorld: World
-  central: Body
-  private dynWorld: World
-  private rapier: RapierShip
-  private rapierActive = false
-  private rapierCentralId: string
-  ship: ShipState
-  time = 0
-  warp = 1
-  requestedWarp = 1
-  view: 'flight' | 'map' = 'flight'
-  command: Command = defaultCommand()
-  target: Body | null = null
-  refBody: Body | null = null
-  sas = false
-  sasMode: 'hold' | OrbitSasMode | null = null
-  private sasTarget: Quat
-  private scene: SceneManager | null
+    readonly fullWorld: World;
+    central: Body;
+    private dynWorld: World;
+    private rapier: RapierShip;
+    private rapierActive = false;
+    private rapierCentralId: string;
+    ship: ShipState;
+    time = 0;
+    warp = 1;
+    requestedWarp = 1;
+    view: 'flight' | 'map' = 'flight';
+    command: Command = defaultCommand();
+    target: Body | null = null;
+    refBody: Body | null = null;
+    sas = false;
+    sasMode: 'hold' | OrbitSasMode | null = null;
+    private sasTarget: Quat;
+    private scene: SceneManager | null;
 
-  constructor(world: World, scene: SceneManager | null = null) {
-    this.fullWorld = world
-    this.scene = scene
-    this.central = world.byId.get('1a')!
-    this.rapierCentralId = this.central.id
-    this.dynWorld = this.makeDynWorld(this.central)
-    this.rapier = new RapierShip(1000)
+    constructor(world: World, scene: SceneManager | null = null) {
+        this.fullWorld = world;
+        this.scene = scene;
+        this.central = world.byId.get('1a')!;
+        this.rapierCentralId = this.central.id;
+        this.dynWorld = this.makeDynWorld(this.central);
+        this.rapier = new RapierShip(1000);
 
-    const planetPos = bodyPosition(world, this.central.id, 0)
-    const planetVel = bodyVelocity(world, this.central.id, 0)
-    const localR = v3(0, this.central.radius + SHIP_HALF_HEIGHT, 0)
-    this.ship = {
-      r: add(planetPos, localR),
-      v: planetVel,
-      attitude: quatFromAxisAngle(v3(1, 0, 0), -Math.PI / 2), // thrust (+Z) up (+Y)
-      omega: v3(0, 0, 0),
-      throttle: 0,
-      thrustAccel: 30,
-      mass: 1000,
-      dragCoef: 0.0005, // Cd*A/m; higher values make the atmosphere a wall below orbit speed
-    }
-    this.rapier.seed({ ...this.ship, r: localR, v: v3(0, 0, 0) })
-    this.rapier.buildGround(this.central, v3(0, this.central.radius, 0))
-    this.rapierActive = true
-    this.sasTarget = this.ship.attitude
-  }
-
-  private makeDynWorld(b: Body): World {
-    return createWorld([{ ...b, parent: null, orbit: null, position: v3(0, 0, 0) }])
-  }
-
-  frame(dtReal: number): void {
-    const cmd = this.command
-    if (cmd.throttleUp) this.ship.throttle = Math.min(1, this.ship.throttle + dtReal)
-    if (cmd.throttleDown) this.ship.throttle = Math.max(0, this.ship.throttle - dtReal)
-    if (cmd.fullThrottle) this.ship.throttle = 1
-    if (cmd.cut) this.ship.throttle = 0
-    if (cmd.warp > 0) this.requestedWarp = nextWarpStep(this.requestedWarp, 1)
-    if (cmd.warp < 0) this.requestedWarp = nextWarpStep(this.requestedWarp, -1)
-    if (cmd.map) this.view = this.view === 'flight' ? 'map' : 'flight'
-
-    if (cmd.sasToggle) {
-      this.sas = !this.sas
-      this.sasMode = this.sas ? 'hold' : null
-      this.sasTarget = this.ship.attitude
-    }
-    if (cmd.sasMode) {
-      if (this.sas && this.sasMode === cmd.sasMode) {
-        this.sas = false
-        this.sasMode = null
-      } else {
-        this.sas = true
-        this.sasMode = cmd.sasMode
-      }
-    }
-    if (cmd.resetRef) this.refBody = null
-
-    const dom = dominantBody(this.fullWorld, this.ship.r, this.time)
-    this.central = dom
-    const planetPos = bodyPosition(this.fullWorld, dom.id, this.time)
-    const planetVel = bodyVelocity(this.fullWorld, dom.id, this.time)
-    if (this.sas && this.sasMode !== 'hold') {
-      const sasRef = this.target ?? dom
-      const target = orbitSasTarget(
-        this.sasMode!,
-        sub(this.ship.r, bodyPosition(this.fullWorld, sasRef.id, this.time)),
-        sub(this.ship.v, bodyVelocity(this.fullWorld, sasRef.id, this.time)),
-      )
-      if (target) this.sasTarget = target
+        const planetPos = bodyPosition(world, this.central.id, 0);
+        const planetVel = bodyVelocity(world, this.central.id, 0);
+        const localR = v3(0, this.central.radius + SHIP_HALF_HEIGHT, 0);
+        this.ship = {
+            r: add(planetPos, localR),
+            v: planetVel,
+            attitude: quatFromAxisAngle(v3(1, 0, 0), -Math.PI / 2), // thrust (+Z) up (+Y)
+            omega: v3(0, 0, 0),
+            throttle: 0,
+            thrustAccel: 30,
+            mass: 1000,
+            dragCoef: 0.0005, // Cd*A/m; higher values make the atmosphere a wall below orbit speed
+        };
+        this.rapier.seed({ ...this.ship, r: localR, v: v3(0, 0, 0) });
+        this.rapier.buildGround(this.central, v3(0, this.central.radius, 0));
+        this.rapierActive = true;
+        this.sasTarget = this.ship.attitude;
     }
 
-    const manual = cmd.pitch !== 0 || cmd.yaw !== 0 || cmd.roll !== 0
-    let torqueBody: Vec3
-    if (manual) {
-      torqueBody = v3(cmd.pitch * RCS_TORQUE.x, cmd.yaw * RCS_TORQUE.y, cmd.roll * RCS_TORQUE.z)
-      if (this.sas && this.sasMode === 'hold') this.sasTarget = this.ship.attitude // SAS keeps the new attitude after release
-    } else if (this.sas) {
-      torqueBody = sasTorque(this.ship.attitude, this.ship.omega, this.sasTarget)
-    } else {
-      torqueBody = v3(0, 0, 0)
-    }
-    const alt = len(sub(this.ship.r, planetPos)) - dom.radius
-    const underThrust = this.ship.throttle > 0
-    const warp = clampWarp(this.requestedWarp, alt, underThrust)
-    const useRapier = warp === 1 && dom.kind !== 'star' && alt < SURFACE_ALT
-
-    if (useRapier) {
-      if (!this.rapierActive || this.rapierCentralId !== dom.id) {
-        this.dynWorld = this.makeDynWorld(dom)
-        const lr = sub(this.ship.r, planetPos)
-        const lv = sub(this.ship.v, planetVel)
-        this.rapier.seed({ ...this.ship, r: lr, v: lv })
-        this.rapier.buildGround(dom, scale(norm(lr), dom.radius))
-        this.rapierActive = true
-        this.rapierCentralId = dom.id
-      }
-      const cur = this.rapier.state()
-      const localAlt = len(cur.r) - dom.radius
-      const g = accelerationAt(this.dynWorld, cur.r, this.time)
-      const drag = dragAccel(dom.atmosphere, localAlt, cur.v, this.ship.dragCoef)
-      const accelWorld = add(g, drag)
-      const thrustAccel = this.ship.throttle * this.ship.thrustAccel
-      this.rapier.step(dtReal, accelWorld, thrustAccel, torqueBody)
-      const st = this.rapier.state()
-      this.time += dtReal
-      const ppNew = bodyPosition(this.fullWorld, dom.id, this.time)
-      const pvNew = bodyVelocity(this.fullWorld, dom.id, this.time)
-      this.ship.r = add(ppNew, st.r)
-      this.ship.v = add(pvNew, st.v)
-      this.ship.attitude = st.attitude
-      this.ship.omega = st.omega
-      // The 200 m ground patch is local; recenter it under the ship when it
-      // travels laterally, otherwise sideways flight leaves the patch and falls
-      // through. Rebuild well inside the patch half-span (100 m).
-      const surfaceNow = scale(norm(sub(this.ship.r, ppNew)), dom.radius)
-      if (len(sub(surfaceNow, this.rapier.groundCenter())) > 60) {
-        this.rapier.buildGround(dom, surfaceNow)
-      }
-    } else {
-      this.rapierActive = false
-      const effThrottle = warp === 1 ? this.ship.throttle : 0
-      const res = integrate(
-        this.fullWorld,
-        { ...this.ship, throttle: effThrottle },
-        this.time,
-        this.time + dtReal * warp,
-      )
-      this.ship.r = res.r
-      this.ship.v = res.v
-      this.time = res.t
-      this.ship.omega = integrateOmega(this.ship.omega, torqueBody, SHIP_INERTIA, dtReal)
-      this.ship.attitude = integrateAttitude(this.ship.attitude, this.ship.omega, dtReal)
+    private makeDynWorld(b: Body): World {
+        return createWorld([{ ...b, parent: null, orbit: null, position: v3(0, 0, 0) }]);
     }
 
-    this.warp = warp
-    this.scene?.render(this)
-    this.command.warp = 0
-    this.command.fullThrottle = false
-    this.command.cut = false
-    this.command.map = false
-    this.command.sasToggle = false
-    this.command.sasMode = null
-    this.command.resetRef = false
-  }
+    frame(dtReal: number): void {
+        const cmd = this.command;
+        if (cmd.throttleUp) this.ship.throttle = Math.min(1, this.ship.throttle + dtReal);
+        if (cmd.throttleDown) this.ship.throttle = Math.max(0, this.ship.throttle - dtReal);
+        if (cmd.fullThrottle) this.ship.throttle = 1;
+        if (cmd.cut) this.ship.throttle = 0;
+        if (cmd.warp > 0) this.requestedWarp = nextWarpStep(this.requestedWarp, 1);
+        if (cmd.warp < 0) this.requestedWarp = nextWarpStep(this.requestedWarp, -1);
+        if (cmd.map) this.view = this.view === 'flight' ? 'map' : 'flight';
 
-  hudRef(): Body {
-    return this.refBody ?? this.central
-  }
+        if (cmd.sasToggle) {
+            this.sas = !this.sas;
+            this.sasMode = this.sas ? 'hold' : null;
+            this.sasTarget = this.ship.attitude;
+        }
+        if (cmd.sasMode) {
+            if (this.sas && this.sasMode === cmd.sasMode) {
+                this.sas = false;
+                this.sasMode = null;
+            } else {
+                this.sas = true;
+                this.sasMode = cmd.sasMode;
+            }
+        }
+        if (cmd.resetRef) this.refBody = null;
 
-  // HUD elements are relative to the central body, not the inertial frame.
-  hudValues(): HudValues {
-    const ref = this.hudRef()
-    const cPos = bodyPosition(this.fullWorld, ref.id, this.time)
-    const cVel = bodyVelocity(this.fullWorld, ref.id, this.time)
-    return computeHud(
-      sub(this.ship.r, cPos),
-      sub(this.ship.v, cVel),
-      ref.mu,
-      ref.radius,
-    )
-  }
+        const dom = dominantBody(this.fullWorld, this.ship.r, this.time);
+        this.central = dom;
+        const planetPos = bodyPosition(this.fullWorld, dom.id, this.time);
+        const planetVel = bodyVelocity(this.fullWorld, dom.id, this.time);
+        if (this.sas && this.sasMode !== 'hold') {
+            const sasRef = this.target ?? dom;
+            const target = orbitSasTarget(
+                this.sasMode!,
+                sub(this.ship.r, bodyPosition(this.fullWorld, sasRef.id, this.time)),
+                sub(this.ship.v, bodyVelocity(this.fullWorld, sasRef.id, this.time))
+            );
+            if (target) this.sasTarget = target;
+        }
+
+        const manual = cmd.pitch !== 0 || cmd.yaw !== 0 || cmd.roll !== 0;
+        let torqueBody: Vec3;
+        if (manual) {
+            torqueBody = v3(
+                cmd.pitch * RCS_TORQUE.x,
+                cmd.yaw * RCS_TORQUE.y,
+                cmd.roll * RCS_TORQUE.z
+            );
+            if (this.sas && this.sasMode === 'hold') this.sasTarget = this.ship.attitude; // SAS keeps the new attitude after release
+        } else if (this.sas) {
+            torqueBody = sasTorque(this.ship.attitude, this.ship.omega, this.sasTarget);
+        } else {
+            torqueBody = v3(0, 0, 0);
+        }
+        const alt = len(sub(this.ship.r, planetPos)) - dom.radius;
+        const underThrust = this.ship.throttle > 0;
+        const warp = clampWarp(this.requestedWarp, alt, underThrust);
+        const useRapier = warp === 1 && dom.kind !== 'star' && alt < SURFACE_ALT;
+
+        if (useRapier) {
+            if (!this.rapierActive || this.rapierCentralId !== dom.id) {
+                this.dynWorld = this.makeDynWorld(dom);
+                const lr = sub(this.ship.r, planetPos);
+                const lv = sub(this.ship.v, planetVel);
+                this.rapier.seed({ ...this.ship, r: lr, v: lv });
+                this.rapier.buildGround(dom, scale(norm(lr), dom.radius));
+                this.rapierActive = true;
+                this.rapierCentralId = dom.id;
+            }
+            const cur = this.rapier.state();
+            const localAlt = len(cur.r) - dom.radius;
+            const g = accelerationAt(this.dynWorld, cur.r, this.time);
+            const drag = dragAccel(dom.atmosphere, localAlt, cur.v, this.ship.dragCoef);
+            const accelWorld = add(g, drag);
+            const thrustAccel = this.ship.throttle * this.ship.thrustAccel;
+            this.rapier.step(dtReal, accelWorld, thrustAccel, torqueBody);
+            const st = this.rapier.state();
+            this.time += dtReal;
+            const ppNew = bodyPosition(this.fullWorld, dom.id, this.time);
+            const pvNew = bodyVelocity(this.fullWorld, dom.id, this.time);
+            this.ship.r = add(ppNew, st.r);
+            this.ship.v = add(pvNew, st.v);
+            this.ship.attitude = st.attitude;
+            this.ship.omega = st.omega;
+            // The 200 m ground patch is local; recenter it under the ship when it
+            // travels laterally, otherwise sideways flight leaves the patch and falls
+            // through. Rebuild well inside the patch half-span (100 m).
+            const surfaceNow = scale(norm(sub(this.ship.r, ppNew)), dom.radius);
+            if (len(sub(surfaceNow, this.rapier.groundCenter())) > 60) {
+                this.rapier.buildGround(dom, surfaceNow);
+            }
+        } else {
+            this.rapierActive = false;
+            const effThrottle = warp === 1 ? this.ship.throttle : 0;
+            const res = integrate(
+                this.fullWorld,
+                { ...this.ship, throttle: effThrottle },
+                this.time,
+                this.time + dtReal * warp
+            );
+            this.ship.r = res.r;
+            this.ship.v = res.v;
+            this.time = res.t;
+            this.ship.omega = integrateOmega(this.ship.omega, torqueBody, SHIP_INERTIA, dtReal);
+            this.ship.attitude = integrateAttitude(this.ship.attitude, this.ship.omega, dtReal);
+        }
+
+        this.warp = warp;
+        this.scene?.render(this);
+        this.command.warp = 0;
+        this.command.fullThrottle = false;
+        this.command.cut = false;
+        this.command.map = false;
+        this.command.sasToggle = false;
+        this.command.sasMode = null;
+        this.command.resetRef = false;
+    }
+
+    hudRef(): Body {
+        return this.refBody ?? this.central;
+    }
+
+    // HUD elements are relative to the central body, not the inertial frame.
+    hudValues(): HudValues {
+        const ref = this.hudRef();
+        const cPos = bodyPosition(this.fullWorld, ref.id, this.time);
+        const cVel = bodyVelocity(this.fullWorld, ref.id, this.time);
+        return computeHud(sub(this.ship.r, cPos), sub(this.ship.v, cVel), ref.mu, ref.radius);
+    }
 }

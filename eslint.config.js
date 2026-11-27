@@ -1,0 +1,24 @@
+import js from '@eslint/js';
+import globals from 'globals';
+import tseslint from 'typescript-eslint';
+import eslintConfigPrettier from 'eslint-config-prettier';
+
+export default tseslint.config(
+    { ignores: ['dist'] },
+    js.configs.recommended,
+    ...tseslint.configs.recommended,
+    {
+        files: ['**/*.{ts,tsx,js,jsx}'],
+        languageOptions: {
+            ecmaVersion: 'latest',
+            globals: globals.browser,
+        },
+    },
+    {
+        files: ['vite.config.{ts,js}'],
+        languageOptions: {
+            globals: globals.node,
+        },
+    },
+    eslintConfigPrettier
+);
