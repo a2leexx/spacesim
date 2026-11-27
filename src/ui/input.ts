@@ -11,7 +11,7 @@ export interface Command {
   warp: number // edge: -1 / 0 / +1
   map: boolean // edge
   sasToggle: boolean // edge — T
-  sasMode: OrbitSasMode | null // edge — G/N/R, with Shift for opposite direction
+  sasMode: OrbitSasMode | null // edge — G/H, N/B, R/F
   resetRef: boolean // edge — Backquote
 }
 
@@ -65,9 +65,12 @@ export class Input {
     if (e.code === 'KeyX') this.command.cut = true
     if (e.code === 'KeyM') this.command.map = true
     if (e.code === 'KeyT') this.command.sasToggle = true
-    if (e.code === 'KeyG') this.command.sasMode = e.shiftKey ? 'retrograde' : 'prograde'
-    if (e.code === 'KeyN') this.command.sasMode = e.shiftKey ? 'antinormal' : 'normal'
-    if (e.code === 'KeyR') this.command.sasMode = e.shiftKey ? 'radial-in' : 'radial-out'
+    if (e.code === 'KeyG') this.command.sasMode = 'prograde'
+    if (e.code === 'KeyH') this.command.sasMode = 'retrograde'
+    if (e.code === 'KeyN') this.command.sasMode = 'normal'
+    if (e.code === 'KeyB') this.command.sasMode = 'antinormal'
+    if (e.code === 'KeyR') this.command.sasMode = 'radial-out'
+    if (e.code === 'KeyF') this.command.sasMode = 'radial-in'
     if (e.code === 'Backquote') this.command.resetRef = true
     if (e.code === 'Space') e.preventDefault()
   }

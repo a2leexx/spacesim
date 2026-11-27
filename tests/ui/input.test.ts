@@ -12,21 +12,23 @@ const keyEvent = (code: string, shiftKey = false, repeat = false): KeyboardEvent
 }
 
 describe('Input orbit SAS keys', () => {
-  it('maps G/N/R and Shift to the six directions', () => {
+  it('maps G/H, N/B, and R/F directly to the six directions without throttle', () => {
     const input = new Input()
     const target = new EventTarget()
     input.attach(target as unknown as Window)
     const cases = [
-      ['KeyG', false, 'prograde'],
-      ['KeyG', true, 'retrograde'],
-      ['KeyN', false, 'normal'],
-      ['KeyN', true, 'antinormal'],
-      ['KeyR', false, 'radial-out'],
-      ['KeyR', true, 'radial-in'],
+      ['KeyG', 'prograde'],
+      ['KeyH', 'retrograde'],
+      ['KeyN', 'normal'],
+      ['KeyB', 'antinormal'],
+      ['KeyR', 'radial-out'],
+      ['KeyF', 'radial-in'],
     ] as const
-    for (const [code, shift, mode] of cases) {
-      target.dispatchEvent(keyEvent(code, shift))
-      expect(input.consume().sasMode).toBe(mode)
+    for (const [code, mode] of cases) {
+      target.dispatchEvent(keyEvent(code))
+      const command = input.consume()
+      expect(command.sasMode).toBe(mode)
+      expect(command.throttleUp).toBe(false)
     }
   })
 

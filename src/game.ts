@@ -115,10 +115,11 @@ export class Game {
     const planetPos = bodyPosition(this.fullWorld, dom.id, this.time)
     const planetVel = bodyVelocity(this.fullWorld, dom.id, this.time)
     if (this.sas && this.sasMode !== 'hold') {
+      const sasRef = this.target ?? dom
       const target = orbitSasTarget(
         this.sasMode!,
-        sub(this.ship.r, planetPos),
-        sub(this.ship.v, planetVel),
+        sub(this.ship.r, bodyPosition(this.fullWorld, sasRef.id, this.time)),
+        sub(this.ship.v, bodyVelocity(this.fullWorld, sasRef.id, this.time)),
       )
       if (target) this.sasTarget = target
     }

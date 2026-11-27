@@ -14,7 +14,7 @@ async function boot(): Promise<void> {
   app.innerHTML =
     '<div id="view"></div>' +
     '<pre id="hud"></pre>' +
-    '<div id="help">mouse: orbit/zoom · W/S pitch · A/D yaw · Q/E roll · Shift/Ctrl throttle · Z full · X cut · T sas · G pro/retro · N normal/anti · R radial out/in (Shift: opposite) · &lt;/&gt; warp · M map · ` reset ref</div>'
+    '<div id="help">mouse: orbit/zoom · W/S pitch · A/D yaw · Q/E roll · Shift/Ctrl throttle · Z full · X cut · T sas · G/H pro/retro · N/B normal/anti · R/F radial out/in · &lt;/&gt; warp · M map · ` reset ref</div>'
 
   const scene = new SceneManager(document.querySelector<HTMLDivElement>('#view')!)
   const game = new Game(createUniverseWorld(), scene)

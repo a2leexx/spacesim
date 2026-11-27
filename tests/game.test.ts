@@ -9,6 +9,7 @@ import { SHIP_HALF_HEIGHT } from '../src/physics/rapierShip'
 import { createM1World } from '../src/content/world'
 import { bodyPosition, bodyVelocity } from '../src/sim/world'
 import { dragAccel } from '../src/sim/atmosphere'
+import { orbitSasTarget, type OrbitSasMode } from '../src/sim/sas'
 
 const MU = 3.986e12
 const R = 6.371e5
@@ -308,6 +309,37 @@ describe('Game', () => {
     for (let i = 0; i < 300; i++) g.frame(1 / 60)
     expect(g.sasMode).toBe('normal')
     expect(quatRotate(g.ship.attitude, v3(0, 0, 1)).z).toBeGreaterThan(0.999)
+  })
+
+  it('tracks all six SAS directions relative to the selected target', () => {
+    const modes: OrbitSasMode[] = ['prograde', 'retrograde', 'normal', 'antinormal', 'radial-out', 'radial-in']
+    for (const mode of modes) {
+      const g = new Game(createM1World())
+      setOrbit(g, 200e3)
+      ;(g as unknown as { rapierActive: boolean }).rapierActive = false
+      g.target = g.fullWorld.byId.get('star1')!
+      const expected = orbitSasTarget(
+        mode,
+        sub(g.ship.r, bodyPosition(g.fullWorld, g.target.id, g.time)),
+        sub(g.ship.v, bodyVelocity(g.fullWorld, g.target.id, g.time)),
+      )!
+      g.command.sasMode = mode
+      g.frame(1 / 60)
+      const actual = (g as unknown as { sasTarget: typeof expected }).sasTarget
+      expect(actual).toEqual(expected)
+    }
+  })
+
+  it('keeps the previous attitude target for a degenerate target-relative basis', () => {
+    const g = new Game(createM1World())
+    const initial = { ...g.ship.attitude }
+    g.target = g.fullWorld.byId.get('star1')!
+    g.ship.v = bodyVelocity(g.fullWorld, g.target.id, g.time)
+    g.command.sasMode = 'prograde'
+    g.frame(1 / 60)
+    expect(Object.values(g.ship.attitude).every(Number.isFinite)).toBe(true)
+    expect(Object.values(g.ship.omega).every(Number.isFinite)).toBe(true)
+    expect(dot(quatRotate(g.ship.attitude, v3(0, 0, 1)), quatRotate(initial, v3(0, 0, 1)))).toBeGreaterThan(0.999)
   })
 
   it('keeps the previous attitude target for a degenerate orbit basis', () => {
