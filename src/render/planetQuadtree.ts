@@ -96,21 +96,41 @@ export function nodeSize(n: QNode, radius: number): number {
     return len(sub(p1, p0)) * radius;
 }
 
-function leafContaining(dir: Vec3, leaves: QNode[]): QNode {
+interface LeafIndex {
+    byKey: Map<string, QNode>;
+    maxDepth: number;
+}
+
+const leafKey = (face: number, depth: number, ix: number, iz: number) =>
+    `${face}/${depth}/${ix}/${iz}`;
+
+function indexLeaves(leaves: QNode[]): LeafIndex {
+    const byKey = new Map<string, QNode>();
+    let maxDepth = 0;
+    for (const n of leaves) {
+        byKey.set(leafKey(n.face, n.depth, n.ix, n.iz), n);
+        maxDepth = Math.max(maxDepth, n.depth);
+    }
+    return { byKey, maxDepth };
+}
+
+function leafContaining(dir: Vec3, index: LeafIndex): QNode {
     const { face, u, v } = dirToFaceUV(dir);
     const cu = Math.min(0.999999, Math.max(0, u));
     const cv = Math.min(0.999999, Math.max(0, v));
-    for (const n of leaves) {
-        if (n.face !== face) continue;
-        const s = size(n);
-        if (Math.floor(cu * s) === n.ix && Math.floor(cv * s) === n.iz) return n;
+    for (let depth = index.maxDepth; depth >= 0; depth--) {
+        const s = 2 ** depth;
+        const leaf = index.byKey.get(
+            leafKey(face, depth, Math.floor(cu * s), Math.floor(cv * s))
+        );
+        if (leaf) return leaf;
     }
-    return leaves[0];
+    return index.byKey.get(leafKey(face, 0, 0, 0))!;
 }
 
 // Neighbour depth across each edge (0:-u, 1:+u, 2:-v, 3:+v), sampled in 3D so
 // cube-face boundaries need no explicit adjacency table.
-export function neighborDepths(n: QNode, leaves: QNode[]): [number, number, number, number] {
+function indexedNeighborDepths(n: QNode, index: LeafIndex): [number, number, number, number] {
     const s = size(n);
     const u0 = n.ix / s;
     const u1 = (n.ix + 1) / s;
@@ -129,9 +149,13 @@ export function neighborDepths(n: QNode, leaves: QNode[]): [number, number, numb
     for (const [eu, ev] of edges) {
         const M = cubeToSphere(n.face, eu, ev);
         const sample = norm(add(M, scale(sub(M, C), 0.25)));
-        out.push(leafContaining(sample, leaves).depth);
+        out.push(leafContaining(sample, index).depth);
     }
     return [out[0], out[1], out[2], out[3]];
+}
+
+export function neighborDepths(n: QNode, leaves: QNode[]): [number, number, number, number] {
+    return indexedNeighborDepths(n, indexLeaves(leaves));
 }
 
 function children(n: QNode): QNode[] {
@@ -170,8 +194,9 @@ export function selectNodes(
     // Enforce 2:1 balance: split any leaf whose neighbour is >1 level finer.
     for (let pass = 0; pass < maxDepth + 2; pass++) {
         const toSplit: QNode[] = [];
+        const index = indexLeaves(leaves);
         for (const n of leaves) {
-            const nd = neighborDepths(n, leaves);
+            const nd = indexedNeighborDepths(n, index);
             if (Math.max(...nd) > n.depth + 1) toSplit.push(n);
         }
         if (toSplit.length === 0) break;
@@ -184,6 +209,80 @@ export function selectNodes(
         leaves = next;
     }
     return leaves;
+}
+
+type TreeNode = QNode & { children: TreeNode[] | null };
+
+export class QuadtreeState {
+    private roots: TreeNode[] = Array.from({ length: 6 }, (_, face) => ({
+        face,
+        depth: 0,
+        ix: 0,
+        iz: 0,
+        children: null,
+    }));
+    private leaves: TreeNode[] = this.roots;
+    private leafView: QNode[] = this.roots;
+    private initialized = false;
+
+    constructor(private maxDepth: number, private splitK: number) {}
+
+    update(shipPos: Vec3, radius: number): { leaves: QNode[]; changed: boolean } {
+        let changed = !this.initialized;
+        for (const root of this.roots) {
+            changed = this.updateNode(root, shipPos, radius) || changed;
+        }
+        if (changed) {
+            this.balance();
+            this.leaves = this.collectLeaves();
+            this.leafView = this.leaves.map(({ face, depth, ix, iz }) => ({ face, depth, ix, iz }));
+        }
+        this.initialized = true;
+        return { leaves: this.leafView, changed };
+    }
+
+    private updateNode(n: TreeNode, shipPos: Vec3, radius: number): boolean {
+        const dist = len(sub(shipPos, scale(nodeDir(n), radius)));
+        const shouldSplit = n.depth < this.maxDepth && dist < this.splitK * nodeSize(n, radius);
+        if (shouldSplit) {
+            let changed = false;
+            if (!n.children) {
+                n.children = children(n).map((child) => ({ ...child, children: null }));
+                changed = true;
+            }
+            for (const child of n.children) {
+                changed = this.updateNode(child, shipPos, radius) || changed;
+            }
+            return changed;
+        }
+        if (!n.children) return false;
+        n.children = null;
+        return true;
+    }
+
+    private balance(): void {
+        for (let pass = 0; pass < this.maxDepth + 2; pass++) {
+            const leaves = this.collectLeaves();
+            const index = indexLeaves(leaves);
+            const toSplit = leaves.filter(
+                (n) => Math.max(...indexedNeighborDepths(n, index)) > n.depth + 1
+            );
+            if (toSplit.length === 0) return;
+            for (const n of toSplit) {
+                n.children = children(n).map((child) => ({ ...child, children: null }));
+            }
+        }
+    }
+
+    private collectLeaves(): TreeNode[] {
+        const leaves: TreeNode[] = [];
+        const visit = (n: TreeNode): void => {
+            if (n.children) for (const child of n.children) visit(child);
+            else leaves.push(n);
+        };
+        for (const root of this.roots) visit(root);
+        return leaves;
+    }
 }
 
 export const GRID = 16;
@@ -291,6 +390,7 @@ export function buildNodeGeometry(
 
     const positions = new Float32Array(count * 3);
     const normals = new Float32Array(count * 3);
+    const directions = new Float32Array(count * 3);
     for (let k = 0; k < count; k++) {
         const local = sub(pts[k], center);
         positions[k * 3] = local.x;
@@ -299,6 +399,19 @@ export function buildNodeGeometry(
         normals[k * 3] = nrm[k].x;
         normals[k * 3 + 1] = nrm[k].y;
         normals[k * 3 + 2] = nrm[k].z;
+    }
+    for (let j = 0; j <= GRID; j++) {
+        for (let i = 0; i <= GRID; i++) {
+            const dir = cubeToSphere(
+                n.face,
+                u0 + (u1 - u0) * (i / GRID),
+                v0 + (v1 - v0) * (j / GRID)
+            );
+            const k = j * (GRID + 1) + i;
+            directions[k * 3] = dir.x;
+            directions[k * 3 + 1] = dir.y;
+            directions[k * 3 + 2] = dir.z;
+        }
     }
     const indices: number[] = [];
     for (let j = 0; j < GRID; j++) {
@@ -313,6 +426,7 @@ export function buildNodeGeometry(
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+    geo.setAttribute('surfaceDirection', new THREE.BufferAttribute(directions, 3));
     geo.setIndex(indices);
     return { geometry: geo, center };
 }
@@ -332,36 +446,51 @@ export class PlanetQuadtree {
         roughness: 1,
         side: THREE.DoubleSide,
     });
+    private materialBodyId: string | null = null;
+    private state = new QuadtreeState(MAX_DEPTH, SPLIT_K);
 
     constructor(private scene: THREE.Scene) {}
 
     update(game: Game, planetPos: Vec3, origin: Vec3): void {
         const body = game.central;
-        this.material.color.set(bodyColor(body));
-        const radius = body.radius;
-        const shipPos = sub(game.ship.r, planetPos);
-        const leaves = selectNodes(shipPos, radius, MAX_DEPTH, SPLIT_K);
-        const active = new Set<string>();
-        for (const n of leaves) {
-            const nd = neighborDepths(n, leaves);
-            const key = `${n.face}/${n.depth}/${n.ix}/${n.iz}/${nd.join(',')}`;
-            active.add(key);
-            let entry = this.cache.get(key);
-            if (!entry) {
-                const { geometry, center } = buildNodeGeometry(body, n, nd, radius);
-                entry = { mesh: new THREE.Mesh(geometry, this.material), center };
-                this.cache.set(key, entry);
-                this.scene.add(entry.mesh);
-            }
-            const pos = sub(add(planetPos, entry.center), origin);
-            entry.mesh.position.set(pos.x, pos.y, pos.z);
-        }
-        for (const [key, entry] of this.cache) {
-            if (!active.has(key)) {
+        if (this.materialBodyId !== body.id) {
+            for (const entry of this.cache.values()) {
                 this.scene.remove(entry.mesh);
                 entry.mesh.geometry.dispose();
-                this.cache.delete(key);
             }
+            this.cache.clear();
+            this.material.color.set(bodyColor(body));
+            this.materialBodyId = body.id;
+            this.state = new QuadtreeState(MAX_DEPTH, SPLIT_K);
+        }
+        const radius = body.radius;
+        const shipPos = sub(game.ship.r, planetPos);
+        const { leaves, changed } = this.state.update(shipPos, radius);
+        if (changed) {
+            const index = indexLeaves(leaves);
+            const active = new Set<string>();
+            for (const n of leaves) {
+                const nd = indexedNeighborDepths(n, index);
+                const key = `${n.face}/${n.depth}/${n.ix}/${n.iz}/${nd.join(',')}`;
+                active.add(key);
+                if (!this.cache.has(key)) {
+                    const { geometry, center } = buildNodeGeometry(body, n, nd, radius);
+                    const entry = { mesh: new THREE.Mesh(geometry, this.material!), center };
+                    this.cache.set(key, entry);
+                    this.scene.add(entry.mesh);
+                }
+            }
+            for (const [key, entry] of this.cache) {
+                if (!active.has(key)) {
+                    this.scene.remove(entry.mesh);
+                    entry.mesh.geometry.dispose();
+                    this.cache.delete(key);
+                }
+            }
+        }
+        for (const entry of this.cache.values()) {
+            const pos = sub(add(planetPos, entry.center), origin);
+            entry.mesh.position.set(pos.x, pos.y, pos.z);
         }
     }
 }

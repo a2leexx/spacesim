@@ -15,7 +15,7 @@ import { v3, len, sub, scale, add } from '../../src/sim/vec3';
 import type { Body } from '../../src/sim/body';
 
 const R = 6.371e5;
-const body = { id: '1a', radius: R } as Body;
+const body = { id: '1a', radius: R, kind: 'planet' } as Body;
 
 describe('cubeToSphere', () => {
     it('returns unit vectors for all faces', () => {
@@ -52,6 +52,19 @@ describe('selectNodes', () => {
         const leaves = selectNodes(scale(cubeToSphere(0, 0.5, 0.5), R), R, 18, 2.5);
         expect(leaves.length).toBeGreaterThan(6);
         expect(leaves.length).toBeLessThan(2000);
+    });
+
+    it('indexes leaves instead of rescanning them for every neighbour lookup', () => {
+        const leaves = selectNodes(scale(cubeToSphere(0, 0.5, 0.5), R), R, 18, 2.5);
+        let reads = 0;
+        const counted = new Proxy(leaves, {
+            get(target, property, receiver) {
+                if (typeof property === 'string' && /^\d+$/.test(property)) reads++;
+                return Reflect.get(target, property, receiver);
+            },
+        });
+        neighborDepths(leaves[leaves.length - 1], counted);
+        expect(reads).toBeLessThanOrEqual(leaves.length);
     });
 
     it('coarsens with altitude: fewer leaves and lower max depth when climbing', () => {
