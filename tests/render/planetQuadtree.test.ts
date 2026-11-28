@@ -89,7 +89,7 @@ describe('stitching', () => {
         // vertex buffer — visible as the surface "boiling" near the camera.
         // Node-local vertices keep every component below the node size.
         const n: QNode = { face: 0, depth: 10, ix: 512, iz: 512 };
-        const { geometry: g, center } = buildNodeGeometry(body, n, [10, 10, 10, 10], R);
+        const { geometry: g } = buildNodeGeometry(body, n, [10, 10, 10, 10], R);
         const bound =
             2 * (len(sub(edgePoint(body, n, 1, 0, R), edgePoint(body, n, 0, 0, R))) + 600);
         const pos = g.attributes.position;
@@ -97,8 +97,6 @@ describe('stitching', () => {
             const m = Math.hypot(pos.getX(k), pos.getY(k), pos.getZ(k));
             expect(m).toBeLessThan(bound);
         }
-        // center is the planet-centered (double) anchor the vertices were rebased on
-        expect(Math.abs(len(center) - R)).toBeLessThanOrEqual(300);
     });
 
     it('collapses odd border vertices onto the coarse neighbour chord', () => {

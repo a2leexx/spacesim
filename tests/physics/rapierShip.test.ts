@@ -51,17 +51,6 @@ describe('heightAt', () => {
         expect(heightAt(body, -900, 250)).toBe(heightAt(body, -900, 250));
     });
 
-    it('stays within amplitude bounds', () => {
-        for (const [x, z] of [
-            [1000, 1000],
-            [5000, -3000],
-            [-2000, 8000],
-            [12345, 6789],
-        ]) {
-            expect(Math.abs(heightAt(body, x, z))).toBeLessThanOrEqual(300);
-        }
-    });
-
     it('matches the global field at the same surface point', () => {
         const x = 50;
         const z = -30;

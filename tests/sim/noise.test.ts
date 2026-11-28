@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { perlin3, fbm3, surfaceHeight, PAD_RADIUS } from '../../src/sim/noise';
+import { perlin3, fbm3, ridgedMultifractal3, surfaceHeight, PAD_RADIUS } from '../../src/sim/noise';
 import { v3 } from '../../src/sim/vec3';
 import type { Body } from '../../src/sim/body';
 
@@ -28,19 +28,36 @@ describe('fbm3', () => {
     });
 });
 
+describe('ridgedMultifractal3', () => {
+    it('is deterministic, non-negative, and bounded', () => {
+        const p = v3(1.1, 2.2, 3.3);
+        expect(ridgedMultifractal3(p, 5, 7)).toBe(ridgedMultifractal3(p, 5, 7));
+        for (let i = 0; i < 50; i++) {
+            const value = ridgedMultifractal3(v3(i * 0.37, i * 0.11, i * 0.53), 5, 7);
+            expect(value).toBeGreaterThanOrEqual(0);
+            expect(value).toBeLessThanOrEqual(1);
+        }
+    });
+
+    it('adds higher-frequency detail', () => {
+        const p = v3(1.1, 2.2, 3.3);
+        expect(ridgedMultifractal3(p, 5, 7)).not.toBe(ridgedMultifractal3(p, 4, 7));
+    });
+});
+
 describe('surfaceHeight', () => {
     it('is flat at the spawn pad point', () => {
         expect(surfaceHeight(body, v3(0, body.radius, 0))).toBeCloseTo(0, 9);
     });
-    it('stays within amplitude bounds', () => {
-        for (let i = 0; i < 30; i++) {
-            const p = v3(Math.cos(i) * body.radius, Math.sin(i) * body.radius, i * 1000);
-            expect(Math.abs(surfaceHeight(body, p))).toBeLessThanOrEqual(300);
-        }
-    });
     it('is deterministic', () => {
         const p = v3(12345, body.radius, 6789);
         expect(surfaceHeight(body, p)).toBe(surfaceHeight(body, p));
+    });
+    it('varies across tens of kilometres instead of every kilometre', () => {
+        const p = v3(12345, body.radius, 6789);
+        const base = surfaceHeight(body, p);
+        const regional = surfaceHeight(body, v3(42345, body.radius, 6789));
+        expect(Math.abs(regional - base)).toBeGreaterThan(10);
     });
     it('exports PAD_RADIUS', () => {
         expect(PAD_RADIUS).toBe(500);

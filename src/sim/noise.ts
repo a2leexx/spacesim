@@ -2,9 +2,14 @@ import { v3, sub, scale, len, type Vec3 } from './vec3';
 import type { Body } from './body';
 
 export const PAD_RADIUS = 500;
-const AMP = 300;
-const FREQ = 1 / 1500;
-const OCTAVES = 4;
+const PLAIN_AMP = 150;
+const MOUNTAIN_AMP = 6000;
+const BIOME_FREQ = 1 / 60000;
+const TERRAIN_FREQ = 1 / 8000;
+const PLAIN_OCTAVES = 4;
+const MOUNTAIN_OCTAVES = 5;
+const WARP_FREQ = 1 / 100000;
+const WARP_AMP = 100000;
 
 function seedOf(id: string): number {
     let h = 0;
@@ -92,13 +97,66 @@ export function fbm3(p: Vec3, octaves: number, seed: number): number {
     return sum / norm;
 }
 
+function warpVec3(p: Vec3, freq: number, amp: number, seed: number): Vec3 {
+    // Три смещенных вызова fbm3 для сдвига по X, Y и Z
+    const wx = fbm3(scale(p, freq), 3, seed + 11);
+    const wy = fbm3(scale(p, freq), 3, seed + 23);
+    const wz = fbm3(scale(p, freq), 3, seed + 37);
+    return {
+        x: p.x + wx * amp,
+        y: p.y + wy * amp,
+        z: p.z + wz * amp,
+    };
+}
+
+export function ridgedMultifractal3(p: Vec3, octaves: number, seed: number): number {
+    let sum = 0;
+    let amp = 0.5;
+    let freq = 1;
+    let norm = 0;
+    let weight = 1;
+    for (let o = 0; o < octaves; o++) {
+        const ridge = 1 - Math.abs(perlin3(p.x * freq, p.y * freq, p.z * freq, seed + o * 101));
+        const signal = ridge * ridge * weight;
+        weight = Math.min(1, signal * 2);
+        sum += signal * amp;
+        norm += amp;
+        amp *= 0.5;
+        freq *= 2;
+    }
+    return norm === 0 ? 0 : sum / norm;
+}
+
 const smooth = (t: number) => t * t * (3 - 2 * t);
 
 // Height above mean radius (metres) at a planet-centered surface point.
 export function surfaceHeight(body: Body, p: Vec3): number {
-    let h = fbm3(scale(p, FREQ), OCTAVES, seedOf(body.id)) * AMP;
+    const seed = seedOf(body.id);
+
+    const warpedP = warpVec3(p, WARP_FREQ, WARP_AMP, seed);
+
+    // 1. Нормализуем биом из [-1, 1] в [0, 1] и задаем порог появления гор
+    const rawBiome = fbm3(scale(warpedP, BIOME_FREQ), 3, seed);
+    const biome01 = rawBiome * 0.5 + 0.5;
+    const mountainMask = smooth(Math.max(0, Math.min(1, (biome01 - 0.45) / 0.35)));
+
+    // 2. Считаем равнины и горы
+    const terrain = scale(p, TERRAIN_FREQ);
+    const plains = fbm3(terrain, PLAIN_OCTAVES, seed + 1009) * PLAIN_AMP;
+    
+    // Убираем сильный вычет (-0.4), оставляем легкую коррекцию уровня подножия
+    const rawRidge = ridgedMultifractal3(terrain, MOUNTAIN_OCTAVES, seed + 2017);
+    const mountains = Math.max(0, rawRidge - 0.08) * MOUNTAIN_AMP;
+
+    // 3. Плавно наращиваем горы поверх равнин
+    let h = plains * (1 - mountainMask * 0.6) + mountains * mountainMask;
+
+    // 4. Выравнивание площадки (pad)
     const pad = v3(0, body.radius, 0);
     const d = len(sub(p, pad));
-    if (d < PAD_RADIUS) h *= smooth(d / PAD_RADIUS);
+    if (d < PAD_RADIUS) {
+        h *= smooth(d / PAD_RADIUS);
+    }
+
     return h;
 }
