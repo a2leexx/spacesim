@@ -3,7 +3,7 @@ import { sub, type Vec3 } from '../sim/vec3';
 import { bodyPosition, type World } from '../sim/world';
 import type { Body } from '../sim/body';
 import type { Game } from '../game';
-import { bodyColor } from './appearance';
+import { createPlanetSurfaceMaterial } from './planetSurfaceMaterial';
 
 // Non-star bodies other than the central one (the quadtree renders that).
 export function distantBodies(world: World, centralId: string): Body[] {
@@ -22,10 +22,7 @@ export class BodiesView {
         for (const b of distantBodies(game.fullWorld, game.central.id)) {
             let mesh = this.meshes.get(b.id);
             if (!mesh) {
-                const mat = new THREE.MeshStandardMaterial({
-                    color: bodyColor(b),
-                    roughness: 1,
-                });
+                const mat = createPlanetSurfaceMaterial(b, 'sphere');
                 mesh = new THREE.Mesh(new THREE.SphereGeometry(b.radius, 32, 16), mat);
                 this.meshes.set(b.id, mesh);
                 this.scene.add(mesh);

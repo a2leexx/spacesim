@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { v3, add, sub, scale, norm, len, cross, type Vec3 } from '../sim/vec3';
 import { surfaceHeight } from '../sim/noise';
-import { bodyColor } from './appearance';
+import { createPlanetSurfaceMaterial } from './planetSurfaceMaterial';
 import type { Body } from '../sim/body';
 import type { Game } from '../game';
 
@@ -441,11 +441,7 @@ const SPLIT_K = 2.5;
 // coordinates.
 export class PlanetQuadtree {
     private cache = new Map<string, { mesh: THREE.Mesh; center: Vec3 }>();
-    private material = new THREE.MeshStandardMaterial({
-        color: 0x6b8f3a,
-        roughness: 1,
-        side: THREE.DoubleSide,
-    });
+    private material: THREE.MeshStandardMaterial | null = null;
     private materialBodyId: string | null = null;
     private state = new QuadtreeState(MAX_DEPTH, SPLIT_K);
 
@@ -459,7 +455,8 @@ export class PlanetQuadtree {
                 entry.mesh.geometry.dispose();
             }
             this.cache.clear();
-            this.material.color.set(bodyColor(body));
+            this.material?.dispose();
+            this.material = createPlanetSurfaceMaterial(body, 'quadtree');
             this.materialBodyId = body.id;
             this.state = new QuadtreeState(MAX_DEPTH, SPLIT_K);
         }

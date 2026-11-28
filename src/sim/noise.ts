@@ -11,7 +11,7 @@ const MOUNTAIN_OCTAVES = 5;
 const WARP_FREQ = 1 / 100000;
 const WARP_AMP = 100000;
 
-function seedOf(id: string): number {
+export function seedOf(id: string): number {
     let h = 0;
     for (let i = 0; i < id.length; i++) h = (Math.imul(h, 31) + id.charCodeAt(i)) | 0;
     return h >>> 0;
@@ -19,7 +19,7 @@ function seedOf(id: string): number {
 
 const permCache = new Map<number, Uint8Array>();
 
-function perm(seed: number): Uint8Array {
+export function perm(seed: number): Uint8Array {
     const cached = permCache.get(seed);
     if (cached) return cached;
     const p = new Uint8Array(256);

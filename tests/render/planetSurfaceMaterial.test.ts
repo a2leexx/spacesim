@@ -1,0 +1,26 @@
+import { describe, expect, it } from 'vitest';
+import { createPlanetSurfaceMaterial } from '../../src/render/planetSurfaceMaterial';
+import type { Body } from '../../src/sim/body';
+
+describe('createPlanetSurfaceMaterial', () => {
+    it.each([
+        ['quadtree', 'surfaceDirection'],
+        ['sphere', 'normalize(position)'],
+    ] as const)('computes biome colors only in the %s vertex shader', (kind, source) => {
+        const body = { id: '1a', radius: 1000, kind: 'planet' } as Body;
+        const material = createPlanetSurfaceMaterial(body, kind);
+        const shader = {
+            uniforms: {},
+            vertexShader: '#include <common>\n#include <color_vertex>',
+            fragmentShader: '#include <common>\n#include <color_fragment>',
+        };
+        material.onBeforeCompile(shader as never, {} as never);
+        expect(material.vertexColors).toBe(true);
+        expect(shader.vertexShader).toContain('biomeColor');
+        expect(shader.vertexShader).toContain('vColor.rgb = biomeColor');
+        expect(shader.vertexShader).toContain(source);
+        expect(shader.fragmentShader).not.toContain('biomeColor');
+        expect(shader.fragmentShader).toBe('#include <common>\n#include <color_fragment>');
+        material.dispose();
+    });
+});
