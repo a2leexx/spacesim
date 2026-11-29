@@ -4,12 +4,12 @@ import type { Body } from './body';
 export const PAD_RADIUS = 500;
 const PLAIN_AMP = 150;
 const MOUNTAIN_AMP = 6000;
-const BIOME_FREQ = 1 / 60000;
+const BIOME_FREQ = 1 / 300000;
 const TERRAIN_FREQ = 1 / 8000;
 const PLAIN_OCTAVES = 4;
 const MOUNTAIN_OCTAVES = 5;
-const WARP_FREQ = 1 / 100000;
-const WARP_AMP = 100000;
+const WARP_FREQ = 1 / 300000;
+const WARP_AMP = 300000;
 
 export function seedOf(id: string): number {
     let h = 0;

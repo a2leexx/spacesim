@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { v3, add, sub, scale, norm, len, cross, type Vec3 } from '../sim/vec3';
 import { surfaceHeight } from '../sim/noise';
 import { createPlanetSurfaceMaterial } from './planetSurfaceMaterial';
+import { CentralPlanetSurface } from './centralPlanetSurface';
 import type { Body } from '../sim/body';
 import type { Game } from '../game';
 
@@ -120,9 +121,7 @@ function leafContaining(dir: Vec3, index: LeafIndex): QNode {
     const cv = Math.min(0.999999, Math.max(0, v));
     for (let depth = index.maxDepth; depth >= 0; depth--) {
         const s = 2 ** depth;
-        const leaf = index.byKey.get(
-            leafKey(face, depth, Math.floor(cu * s), Math.floor(cv * s))
-        );
+        const leaf = index.byKey.get(leafKey(face, depth, Math.floor(cu * s), Math.floor(cv * s)));
         if (leaf) return leaf;
     }
     return index.byKey.get(leafKey(face, 0, 0, 0))!;
@@ -225,7 +224,10 @@ export class QuadtreeState {
     private leafView: QNode[] = this.roots;
     private initialized = false;
 
-    constructor(private maxDepth: number, private splitK: number) {}
+    constructor(
+        private maxDepth: number,
+        private splitK: number
+    ) {}
 
     update(shipPos: Vec3, radius: number): { leaves: QNode[]; changed: boolean } {
         let changed = !this.initialized;
@@ -445,7 +447,10 @@ export class PlanetQuadtree {
     private materialBodyId: string | null = null;
     private state = new QuadtreeState(MAX_DEPTH, SPLIT_K);
 
-    constructor(private scene: THREE.Scene) {}
+    constructor(
+        private scene: THREE.Scene,
+        private surfaces?: CentralPlanetSurface
+    ) {}
 
     update(game: Game, planetPos: Vec3, origin: Vec3): void {
         const body = game.central;
@@ -455,11 +460,13 @@ export class PlanetQuadtree {
                 entry.mesh.geometry.dispose();
             }
             this.cache.clear();
-            this.material?.dispose();
-            this.material = createPlanetSurfaceMaterial(body, 'quadtree');
+            this.material =
+                this.surfaces?.material(body, 'quadtree') ??
+                createPlanetSurfaceMaterial(body, 'quadtree');
             this.materialBodyId = body.id;
             this.state = new QuadtreeState(MAX_DEPTH, SPLIT_K);
         }
+        this.surfaces?.update();
         const radius = body.radius;
         const shipPos = sub(game.ship.r, planetPos);
         const { leaves, changed } = this.state.update(shipPos, radius);

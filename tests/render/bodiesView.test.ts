@@ -18,9 +18,11 @@ describe('distantBodies', () => {
         expect(ids).not.toContain('star2');
     });
 
-    it('uses vertex biome materials without changing sphere resolution', () => {
+    it('uses 64 by 32 spheres with baked surface materials', () => {
         const scene = new THREE.Scene();
-        new BodiesView(scene).update(
+        new BodiesView(scene, {
+            material: () => new THREE.MeshStandardMaterial(),
+        }).update(
             {
                 fullWorld: world,
                 central: world.bodies.find((body) => body.id === '1a')!,
@@ -30,8 +32,7 @@ describe('distantBodies', () => {
         );
         const mesh = scene.children.find((child) => (child as THREE.Mesh).isMesh) as THREE.Mesh;
         const geometry = mesh.geometry as THREE.SphereGeometry;
-        expect(geometry.parameters.widthSegments).toBe(32);
-        expect(geometry.parameters.heightSegments).toBe(16);
-        expect((mesh.material as THREE.MeshStandardMaterial).vertexColors).toBe(true);
+        expect(geometry.parameters.widthSegments).toBe(64);
+        expect(geometry.parameters.heightSegments).toBe(32);
     });
 });

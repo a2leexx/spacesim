@@ -10,7 +10,7 @@ const ROW_SEEDS = [
     ...Array.from({ length: 5 }, (_, i) => 2017 + i * 101),
 ];
 
-function permutationTexture(body: Body): THREE.DataTexture {
+export function permutationTexture(body: Body): THREE.DataTexture {
     const seed = seedOf(body.id);
     const data = new Uint8Array(512 * ROW_SEEDS.length * 4);
     ROW_SEEDS.forEach((offset, row) => {
@@ -35,10 +35,14 @@ function permutationTexture(body: Body): THREE.DataTexture {
     return texture;
 }
 
-const BIOME_GLSL = /* glsl */ `
+export const BIOME_GLSL = /* glsl */ `
 uniform sampler2D uPerm;
 uniform float uRadius;
 uniform vec3 uBaseColor;
+
+const float WARP_FREQ = 1.0 / 300000.0;
+const float WARP_AMP = 300000.0;
+const float BIOME_FREQ = 1.0 / 300000.0;
 
 int permAt(int row, int index) {
     return int(floor(texelFetch(uPerm, ivec2(index & 511, row), 0).r * 255.0 + 0.5));
@@ -116,12 +120,12 @@ float ridgedMultifractal3(vec3 p, int row) {
 
 void terrainFields(vec3 p, out float height, out float mountainMask) {
     vec3 warp = vec3(
-        fbm3(p / 100000.0, 3, 3),
-        fbm3(p / 100000.0, 3, 6),
-        fbm3(p / 100000.0, 3, 9)
+        fbm3(p * WARP_FREQ, 3, 3),
+        fbm3(p * WARP_FREQ, 3, 6),
+        fbm3(p * WARP_FREQ, 3, 9)
     );
-    vec3 warpedP = p + warp * 100000.0;
-    float biome01 = fbm3(warpedP / 60000.0, 3, 0) * 0.5 + 0.5;
+    vec3 warpedP = p + warp * WARP_AMP;
+    float biome01 = fbm3(warpedP * BIOME_FREQ, 3, 0) * 0.5 + 0.5;
     mountainMask = smoothstep(0.45, 0.8, biome01);
     vec3 terrain = p / 8000.0;
     float plains = fbm3(terrain, 4, 12) * 150.0;

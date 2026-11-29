@@ -9,6 +9,7 @@ import { Skybox } from './skybox';
 import { StarView } from './starView';
 import { BodiesView } from './bodiesView';
 import { AtmosphereView, systemStar, starFade } from './atmosphereView';
+import { CentralPlanetSurface } from './centralPlanetSurface';
 
 export class SceneManager {
     private renderer: THREE.WebGLRenderer;
@@ -22,6 +23,7 @@ export class SceneManager {
     private starView: StarView;
     private bodiesView: BodiesView;
     private atmosphereView: AtmosphereView;
+    private surfaces: CentralPlanetSurface;
 
     constructor(container: HTMLElement) {
         this.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
@@ -51,11 +53,13 @@ export class SceneManager {
         this.scene.add(this.sun);
         this.scene.add(this.sun.target);
 
-        this.planetView = new PlanetView(this.scene);
+        const surfaces = new CentralPlanetSurface(this.renderer);
+        this.surfaces = surfaces;
+        this.planetView = new PlanetView(this.scene, surfaces);
         this.shipView = new ShipView(this.scene);
         this.skybox = new Skybox(this.scene);
         this.starView = new StarView(this.scene);
-        this.bodiesView = new BodiesView(this.scene);
+        this.bodiesView = new BodiesView(this.scene, surfaces);
         this.atmosphereView = new AtmosphereView(this.scene);
 
         window.addEventListener('resize', this.onResize);
@@ -92,6 +96,14 @@ export class SceneManager {
         this.sun.target.position.set(0, 0, 0);
 
         this.controls.update();
-        this.renderer.render(this.scene, this.camera);
+        if (game.view !== 'map') this.renderer.render(this.scene, this.camera);
+    }
+
+    surfaceMaterials(): CentralPlanetSurface {
+        return this.surfaces;
+    }
+
+    mapRenderer(): THREE.WebGLRenderer {
+        return this.renderer;
     }
 }

@@ -70,7 +70,7 @@ export class Game {
             attitude: quatFromAxisAngle(v3(1, 0, 0), -Math.PI / 2), // thrust (+Z) up (+Y)
             omega: v3(0, 0, 0),
             throttle: 0,
-            thrustAccel: 30,
+            thrustAccel: 90,
             mass: 1000,
             dragCoef: 0.0005, // Cd*A/m; higher values make the atmosphere a wall below orbit speed
         };

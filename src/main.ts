@@ -18,7 +18,7 @@ async function boot(): Promise<void> {
 
     const scene = new SceneManager(document.querySelector<HTMLDivElement>('#view')!);
     const game = new Game(createUniverseWorld(), scene);
-    const map = new Map3DView(app);
+    const map = new Map3DView(app, scene.mapRenderer(), scene.surfaceMaterials());
     const input = new Input();
     input.attach();
     const hud = new Hud(document.querySelector<HTMLPreElement>('#hud')!);

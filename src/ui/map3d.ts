@@ -8,6 +8,28 @@ import { bodyColor } from '../render/appearance';
 import { systemStar } from '../render/atmosphereView';
 import type { Game } from '../game';
 import type { Body } from '../sim/body';
+import type { SurfaceMaterialProvider } from '../render/bodiesView';
+
+export function createMapBodyMesh(
+    body: Body,
+    surfaces: SurfaceMaterialProvider
+): THREE.Mesh<THREE.SphereGeometry, THREE.MeshStandardMaterial> {
+    if (body.kind === 'star') {
+        return new THREE.Mesh(
+            new THREE.SphereGeometry(body.radius, 64, 32),
+            new THREE.MeshStandardMaterial({
+                color: bodyColor(body),
+                emissive: bodyColor(body),
+                emissiveIntensity: 2,
+                roughness: 1,
+            })
+        );
+    }
+    return new THREE.Mesh(
+        new THREE.SphereGeometry(body.radius, 64, 32),
+        surfaces.material(body, 'sphere')
+    );
+}
 
 interface BodyVisual {
     marker: THREE.Mesh;
@@ -47,14 +69,17 @@ export class Map3DView {
     private help: HTMLDivElement;
     private sun: THREE.DirectionalLight;
 
-    constructor(container: HTMLElement) {
-        this.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+    constructor(
+        container: HTMLElement,
+        renderer: THREE.WebGLRenderer,
+        private surfaces: SurfaceMaterialProvider
+    ) {
+        this.renderer = renderer;
         this.renderer.setPixelRatio(window.devicePixelRatio);
         this.renderer.setSize(window.innerWidth, window.innerHeight);
         const canvas = this.renderer.domElement;
         canvas.style.position = 'fixed';
         canvas.style.inset = '0';
-        canvas.style.display = 'none';
         canvas.style.zIndex = '1';
         container.appendChild(canvas);
 
@@ -112,7 +137,6 @@ export class Map3DView {
         }
 
         this.visible = v;
-        this.renderer.domElement.style.display = v ? 'block' : 'none';
         this.help.style.display = v ? 'block' : 'none';
         if (v) {
             if (this.game) this.focusId = this.game.central.id;
@@ -128,10 +152,7 @@ export class Map3DView {
                 new THREE.SphereGeometry(1, 12, 8),
                 new THREE.MeshBasicMaterial({ color })
             );
-            const real = new THREE.Mesh(
-                new THREE.SphereGeometry(b.radius, 32, 16),
-                new THREE.MeshStandardMaterial({ color, roughness: 1 })
-            );
+            const real = createMapBodyMesh(b, this.surfaces);
             const label = makeLabel(b.name);
             this.scene.add(marker, real, label);
             v = { marker, real, label };
@@ -182,9 +203,6 @@ export class Map3DView {
             this.setVec(v.marker, p);
             this.setVec(v.real, p);
             this.setVec(v.label, p);
-            if (b === focus) {
-                console.log(focusPos, p);
-            }
             v.label.scale.set(markerScale * 8, markerScale * 2, 1);
             v.label.position.set(p.x, p.y + markerScale * 2.5, p.z);
 
@@ -312,10 +330,9 @@ export class Map3DView {
         this.renderer.domElement.removeEventListener('click', this.onClick);
         this.renderer.domElement.removeEventListener('dblclick', this.onDblClick);
         for (const v of this.visuals.values()) {
-            for (const m of [v.marker, v.real]) {
-                m.geometry.dispose();
-                (m.material as THREE.Material).dispose();
-            }
+            v.marker.geometry.dispose();
+            (v.marker.material as THREE.Material).dispose();
+            v.real.geometry.dispose();
             (v.label.material as THREE.SpriteMaterial).map?.dispose();
             (v.label.material as THREE.Material).dispose();
         }
@@ -331,8 +348,6 @@ export class Map3DView {
             this.shipOrbit.geometry.dispose();
             (this.shipOrbit.material as THREE.Material).dispose();
         }
-        this.renderer.dispose();
-        this.renderer.domElement.remove();
         this.help.remove();
         window.removeEventListener('resize', this.onResize);
     }
