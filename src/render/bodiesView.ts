@@ -5,7 +5,7 @@ import type { Body } from '../sim/body';
 import type { Game } from '../game';
 
 export interface SurfaceMaterialProvider {
-    material(body: Body, kind: 'quadtree' | 'sphere'): THREE.MeshStandardMaterial;
+    material(body: Body, kind: 'sphere'): THREE.MeshStandardMaterial;
 }
 
 // Non-star bodies other than the central one (the quadtree renders that).

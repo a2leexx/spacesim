@@ -4,7 +4,7 @@ import type { Body } from '../../src/sim/body';
 
 describe('createPlanetSurfaceMaterial', () => {
     it.each([
-        ['quadtree', 'surfaceDirection'],
+        ['gpuTerrain', 'terrainDirection(position.xy)'],
         ['sphere', 'normalize(position)'],
     ] as const)('computes biome colors only in the %s vertex shader', (kind, source) => {
         const body = { id: '1a', radius: 1000, kind: 'planet' } as Body;

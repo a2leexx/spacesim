@@ -2,6 +2,14 @@ import * as THREE from 'three';
 import type { Body } from '../sim/body';
 import { perm, seedOf } from '../sim/noise';
 import { bodyColor } from './appearance';
+import { applyGpuTerrainVertex } from './gpuTerrain';
+
+export type SurfaceGeometryKind = 'sphere' | 'gpuTerrain';
+
+export function surfaceDirection(kind: SurfaceGeometryKind): string {
+    if (kind === 'gpuTerrain') return 'terrainDirection(position.xy)';
+    return 'normalize(position)';
+}
 
 const ROW_SEEDS = [
     ...Array.from({ length: 3 }, (_, i) => i * 101),
@@ -149,7 +157,7 @@ vec3 biomeColor(vec3 direction) {
 
 export function createPlanetSurfaceMaterial(
     body: Body,
-    kind: 'quadtree' | 'sphere'
+    kind: SurfaceGeometryKind
 ): THREE.MeshStandardMaterial {
     const permTexture = permutationTexture(body);
     const material = new THREE.MeshStandardMaterial({
@@ -162,10 +170,10 @@ export function createPlanetSurfaceMaterial(
         shader.uniforms.uPerm = { value: permTexture };
         shader.uniforms.uRadius = { value: body.radius };
         shader.uniforms.uBaseColor = { value: new THREE.Color(bodyColor(body)) };
-        const attribute = kind === 'quadtree' ? 'attribute vec3 surfaceDirection;' : '';
-        const direction = kind === 'quadtree' ? 'surfaceDirection' : 'normalize(position)';
+        if (kind === 'gpuTerrain') applyGpuTerrainVertex(shader, material, body.radius);
+        const direction = surfaceDirection(kind);
         shader.vertexShader = shader.vertexShader
-            .replace('#include <common>', `#include <common>\n${attribute}\n${BIOME_GLSL}`)
+            .replace('#include <common>', `#include <common>\n${BIOME_GLSL}`)
             .replace(
                 '#include <color_vertex>',
                 `#include <color_vertex>\nvColor.rgb = biomeColor(${direction});`

@@ -11,7 +11,7 @@ describe('CentralPlanetSurface', () => {
         };
         const body = { id: '1a', radius: 1000, kind: 'planet' } as Body;
         const surfaces = new CentralPlanetSurface(renderer as never, 8);
-        const quadtree = surfaces.material(body, 'quadtree');
+        const quadtree = surfaces.material(body, 'gpuTerrain');
         const sphere = surfaces.material(body, 'sphere');
         expect(surfaces.material(body, 'sphere')).toBe(sphere);
 
@@ -37,7 +37,7 @@ describe('CentralPlanetSurface', () => {
         expect(renderer.render).toHaveBeenCalledTimes(6);
 
         for (const [material, direction, attribute] of [
-            [quadtree, 'surfaceDirection', 'attribute vec3 surfaceDirection;'],
+            [quadtree, 'terrainDirection(position.xy)', 'uniform sampler2D uTerrainHeight;'],
             [sphere, 'normalize(position)', ''],
         ] as const) {
             const shader = {
@@ -64,7 +64,7 @@ describe('CentralPlanetSurface', () => {
         const surfaces = new CentralPlanetSurface(renderer as never, 8);
         const first = { id: '1a', radius: 1000, kind: 'planet' } as Body;
         const second = { id: '1b', radius: 2000, kind: 'planet' } as Body;
-        surfaces.material(first, 'quadtree');
+        surfaces.material(first, 'gpuTerrain');
         surfaces.material(second, 'sphere');
         for (let i = 0; i < 6; i++) surfaces.update();
         expect(renderer.render).toHaveBeenCalledTimes(6);

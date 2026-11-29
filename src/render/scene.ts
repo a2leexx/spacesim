@@ -55,7 +55,7 @@ export class SceneManager {
 
         const surfaces = new CentralPlanetSurface(this.renderer);
         this.surfaces = surfaces;
-        this.planetView = new PlanetView(this.scene, surfaces);
+        this.planetView = new PlanetView(this.scene, surfaces, this.renderer);
         this.shipView = new ShipView(this.scene);
         this.skybox = new Skybox(this.scene);
         this.starView = new StarView(this.scene);

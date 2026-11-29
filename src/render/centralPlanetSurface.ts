@@ -5,9 +5,10 @@ import {
     BIOME_GLSL,
     createPlanetSurfaceMaterial,
     permutationTexture,
+    surfaceDirection,
+    type SurfaceGeometryKind,
 } from './planetSurfaceMaterial';
-
-export type SurfaceGeometryKind = 'quadtree' | 'sphere';
+import { applyGpuTerrainVertex } from './gpuTerrain';
 
 const BAKE_VERTEX_SHADER = /* glsl */ `
 in vec3 position;
@@ -94,8 +95,8 @@ export class CentralPlanetSurface {
             entry = {
                 body,
                 materials: {
-                    quadtree: createPlanetSurfaceMaterial(body, 'quadtree'),
                     sphere: createPlanetSurfaceMaterial(body, 'sphere'),
+                    gpuTerrain: createPlanetSurfaceMaterial(body, 'gpuTerrain'),
                 },
                 target,
                 permTexture: permutationTexture(body),
@@ -135,11 +136,12 @@ export class CentralPlanetSurface {
             material.customProgramCacheKey = () => `planet-surface-cubemap-${kind}`;
             material.onBeforeCompile = (shader) => {
                 shader.uniforms.uSurfaceMap = { value: entry.target.texture };
+                if (kind === 'gpuTerrain')
+                    applyGpuTerrainVertex(shader, material, entry.body.radius);
                 const varying = 'varying vec3 vSurfaceDirection;';
-                const direction = kind === 'quadtree' ? 'surfaceDirection' : 'normalize(position)';
-                const attribute = kind === 'quadtree' ? 'attribute vec3 surfaceDirection;' : '';
+                const direction = surfaceDirection(kind);
                 shader.vertexShader = shader.vertexShader
-                    .replace('#include <common>', `#include <common>\n${varying}\n${attribute}`)
+                    .replace('#include <common>', `#include <common>\n${varying}`)
                     .replace(
                         '#include <color_vertex>',
                         `#include <color_vertex>\nvSurfaceDirection = ${direction};`

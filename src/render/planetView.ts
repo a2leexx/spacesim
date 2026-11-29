@@ -9,8 +9,12 @@ import { CentralPlanetSurface } from './centralPlanetSurface';
 export class PlanetView {
     private quadtree: PlanetQuadtree;
 
-    constructor(scene: THREE.Scene, surfaces?: CentralPlanetSurface) {
-        this.quadtree = new PlanetQuadtree(scene, surfaces);
+    constructor(
+        scene: THREE.Scene,
+        surfaces: CentralPlanetSurface,
+        gpuRenderer: THREE.WebGLRenderer
+    ) {
+        this.quadtree = new PlanetQuadtree(scene, surfaces, gpuRenderer);
     }
 
     update(game: Game, planetPos: Vec3, origin: Vec3): void {
