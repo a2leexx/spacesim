@@ -1,10 +1,11 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import { v3, add, sub, scale, norm, type Vec3 } from '../sim/vec3';
+import { v3, add, scale, norm, type Vec3 } from '../sim/vec3';
 import { quatRotate, type Quat, type ShipState } from '../sim/ship';
 import { surfaceHeight } from '../sim/noise';
 import type { Body } from '../sim/body';
 import {
     cubeToSphere,
+    nodeDir,
     selectNodes,
     leafKey,
     MAX_DEPTH,
@@ -12,6 +13,13 @@ import {
     LEAF_GRID,
     type QNode,
 } from '../sim/planetGrid';
+
+// A ground leaf: its own kinematic body (so frame motion is visible to CCD) plus
+// the planet-centered anchor its trimesh vertices are baked relative to.
+interface GroundLeaf {
+    body: RAPIER.RigidBody;
+    anchor: Vec3;
+}
 
 export const SHIP_HALF_HEIGHT = 4;
 const RECENTER_DIST = 10000;
@@ -29,13 +37,10 @@ export class RapierShip {
     private origin: Vec3 = v3(0, 0, 0);
     private frameVel: Vec3 = v3(0, 0, 0);
     private params: ShipState;
-    private groundBody: RAPIER.RigidBody;
-    private groundColliders: RAPIER.Collider[] = [];
-    private groundLocal: Vec3 = v3(0, 0, 0);
+    private groundLeaves = new Map<string, GroundLeaf>();
     private groundBodyId: string | undefined;
-    private groundKey = '';
     // Per-leaf 17×17 height scalars from surfaceHeight. Only the noise sampling is
-    // memoised; vertices are always rebuilt in float64 relative to the patch anchor.
+    // memoised; vertices are always rebuilt in float64 relative to each leaf anchor.
     private heightCache = new Map<string, Float32Array>();
     readonly mass: number;
 
@@ -47,9 +52,6 @@ export class RapierShip {
             .setGravityScale(0)
             .setCcdEnabled(true);
         this.body = this.world.createRigidBody(desc);
-        // Ground is kinematic so its frame-motion velocity is visible to CCD; a
-        // teleported static collider would tunnel through the thin heightfield.
-        this.groundBody = this.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
         const volume = 2 * 1 * (2 * SHIP_HALF_HEIGHT) * (2 * 1);
         // long axis Z = thrust/visual axis, so the upright ship rests on its hull
         // bottom instead of burying the mesh half-depth into the ground
@@ -83,64 +85,70 @@ export class RapierShip {
         // ShipState.omega is body-frame; Rapier angvel is world-frame.
         const angvel = quatRotate(state.attitude, state.omega);
         this.body.setAngvel({ x: angvel.x, y: angvel.y, z: angvel.z }, true);
-        this.groundBody.setTranslation(
-            { x: this.groundLocal.x, y: this.groundLocal.y, z: this.groundLocal.z },
-            true
-        );
     }
 
     buildGround(body: Body, shipLocal: Vec3): void {
         if (body.id !== this.groundBodyId) {
-            this.removeGround();
+            for (const key of [...this.groundLeaves.keys()]) this.removeLeaf(key);
             this.heightCache.clear();
             this.groundBodyId = body.id;
-            this.groundKey = '';
         }
         const leaves = selectNodes(shipLocal, body.radius, MAX_DEPTH, SPLIT_K);
         let maxDepth = 0;
         for (const leaf of leaves) maxDepth = Math.max(maxDepth, leaf.depth);
-        const deepest = leaves.filter((leaf) => leaf.depth === maxDepth);
-        const key = deepest.map(leafKey).sort().join(',');
-        if (key === this.groundKey) return;
-        this.groundKey = key;
-
-        this.removeGround();
-        const center = scale(norm(shipLocal), body.radius); // patch anchor (planet-centered)
-        this.groundLocal = sub(center, this.origin);
-        const n = LEAF_GRID;
-        const indices = gridIndices(n);
-        for (const leaf of deepest) {
-            const heights = this.leafHeights(body, leaf);
-            const verts = new Float32Array((n + 1) * (n + 1) * 3);
-            const s = 2 ** leaf.depth;
-            for (let j = 0; j <= n; j++) {
-                for (let i = 0; i <= n; i++) {
-                    const u = (leaf.ix + i / n) / s;
-                    const v = (leaf.iz + j / n) / s;
-                    const dir = cubeToSphere(leaf.face, u, v);
-                    const r = body.radius + heights[j * (n + 1) + i];
-                    // float64 world point, then rebased to the patch anchor so the
-                    // Float32Array handed to Rapier holds only local metres.
-                    const k = (j * (n + 1) + i) * 3;
-                    verts[k] = dir.x * r - center.x;
-                    verts[k + 1] = dir.y * r - center.y;
-                    verts[k + 2] = dir.z * r - center.z;
-                }
-            }
-            const desc = RAPIER.ColliderDesc.trimesh(verts, indices)
-                .setFriction(0.8)
-                .setRestitution(0);
-            this.groundColliders.push(this.world.createCollider(desc, this.groundBody));
+        const desired = new Set<string>();
+        for (const leaf of leaves) {
+            if (leaf.depth !== maxDepth) continue;
+            const key = leafKey(leaf);
+            desired.add(key);
+            if (this.groundLeaves.has(key)) continue; // retained: never recreate
+            this.createLeaf(body, leaf, key);
         }
-        this.groundBody.setTranslation(
-            { x: this.groundLocal.x, y: this.groundLocal.y, z: this.groundLocal.z },
-            true
-        );
+        // Drop only the leaves that left the deepest set.
+        for (const key of [...this.groundLeaves.keys()]) {
+            if (!desired.has(key)) this.removeLeaf(key);
+        }
     }
 
-    private removeGround(): void {
-        for (const collider of this.groundColliders) this.world.removeCollider(collider, true);
-        this.groundColliders = [];
+    private createLeaf(body: Body, leaf: QNode, key: string): void {
+        const anchor = scale(nodeDir(leaf), body.radius); // planet-centered trimesh anchor
+        const heights = this.leafHeights(body, leaf);
+        const n = LEAF_GRID;
+        const verts = new Float32Array((n + 1) * (n + 1) * 3);
+        const s = 2 ** leaf.depth;
+        for (let j = 0; j <= n; j++) {
+            for (let i = 0; i <= n; i++) {
+                const u = (leaf.ix + i / n) / s;
+                const v = (leaf.iz + j / n) / s;
+                const dir = cubeToSphere(leaf.face, u, v);
+                const r = body.radius + heights[j * (n + 1) + i];
+                // float64 world point minus the leaf anchor: the Float32Array handed
+                // to Rapier holds only metres relative to this leaf's body.
+                const k = (j * (n + 1) + i) * 3;
+                verts[k] = dir.x * r - anchor.x;
+                verts[k + 1] = dir.y * r - anchor.y;
+                verts[k + 2] = dir.z * r - anchor.z;
+            }
+        }
+        const leafBody = this.world.createRigidBody(
+            RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(
+                anchor.x - this.origin.x,
+                anchor.y - this.origin.y,
+                anchor.z - this.origin.z
+            )
+        );
+        const desc = RAPIER.ColliderDesc.trimesh(verts, gridIndices(n))
+            .setFriction(0.8)
+            .setRestitution(0);
+        this.world.createCollider(desc, leafBody);
+        this.groundLeaves.set(key, { body: leafBody, anchor });
+    }
+
+    private removeLeaf(key: string): void {
+        const leaf = this.groundLeaves.get(key);
+        if (!leaf) return;
+        this.world.removeRigidBody(leaf.body); // frees the body and its collider
+        this.groundLeaves.delete(key);
     }
 
     private leafHeights(body: Body, leaf: QNode): Float32Array {
@@ -170,12 +178,15 @@ export class RapierShip {
         // driving it as a kinematic target lets CCD see its velocity (no tunneling).
         const frameShift = scale(this.frameVel, dt);
         this.origin = add(this.origin, frameShift);
-        this.groundLocal = sub(this.groundLocal, frameShift);
-        this.groundBody.setNextKinematicTranslation({
-            x: this.groundLocal.x,
-            y: this.groundLocal.y,
-            z: this.groundLocal.z,
-        });
+        // Each leaf body follows the frame: its anchor is planet-fixed, so relative
+        // to the (advancing) origin it slides back by frameShift.
+        for (const leaf of this.groundLeaves.values()) {
+            leaf.body.setNextKinematicTranslation({
+                x: leaf.anchor.x - this.origin.x,
+                y: leaf.anchor.y - this.origin.y,
+                z: leaf.anchor.z - this.origin.z,
+            });
+        }
         this.body.resetForces(true);
         this.body.resetTorques(true);
         const rot = this.body.rotation();
@@ -206,11 +217,18 @@ export class RapierShip {
         const shift = v3(t.x, t.y, t.z);
         this.origin = add(this.origin, shift);
         this.body.setTranslation({ x: 0, y: 0, z: 0 }, true);
-        this.groundLocal = sub(this.groundLocal, shift);
-        this.groundBody.setTranslation(
-            { x: this.groundLocal.x, y: this.groundLocal.y, z: this.groundLocal.z },
-            true
-        );
+        // Leave every leaf body where it is in the world: re-target it relative to
+        // the moved origin (no recreate).
+        for (const leaf of this.groundLeaves.values()) {
+            leaf.body.setTranslation(
+                {
+                    x: leaf.anchor.x - this.origin.x,
+                    y: leaf.anchor.y - this.origin.y,
+                    z: leaf.anchor.z - this.origin.z,
+                },
+                true
+            );
+        }
     }
 
     state(): ShipState {
@@ -233,9 +251,19 @@ export class RapierShip {
         };
     }
 
-    // Planet-centered point the ground patch is currently anchored on.
+    // Planet-centered centroid of the current ground leaf anchors.
     groundCenter(): Vec3 {
-        return add(this.origin, this.groundLocal);
+        if (this.groundLeaves.size === 0) return this.origin;
+        let x = 0,
+            y = 0,
+            z = 0;
+        for (const leaf of this.groundLeaves.values()) {
+            x += leaf.anchor.x;
+            y += leaf.anchor.y;
+            z += leaf.anchor.z;
+        }
+        const n = this.groundLeaves.size;
+        return v3(x / n, y / n, z / n);
     }
 
     // Rapier's debug lines for the current physics state, translated into the

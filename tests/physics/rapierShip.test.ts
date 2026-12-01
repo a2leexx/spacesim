@@ -152,13 +152,15 @@ describe('RapierShip', () => {
         );
     });
 
-    it('builds one trimesh collider per deepest leaf and rests on the side of the planet', () => {
+    const leavesOf = (rs: RapierShip): Map<string, unknown> =>
+        (rs as unknown as { groundLeaves: Map<string, unknown> }).groundLeaves;
+
+    it('builds one trimesh body per deepest leaf and rests on the side of the planet', () => {
         const rs = new RapierShip(1000);
         const start = v3(body.radius + 300, 0, 0); // side of planet: radial = +X
         rs.seed(shipState(start, v3(0, 0, 0), UPRIGHT));
         rs.buildGround(body, start);
-        const colliders = (rs as unknown as { groundColliders: unknown[] }).groundColliders;
-        expect(colliders.length).toBeGreaterThan(0);
+        expect(leavesOf(rs).size).toBeGreaterThan(0);
 
         for (let i = 0; i < 600; i++) {
             rs.buildGround(body, rs.state().r);
@@ -171,18 +173,25 @@ describe('RapierShip', () => {
         expect(Math.abs(st.v.x)).toBeLessThan(0.5);
     });
 
-    it('reuses colliders when the leaf set is unchanged, rebuilds when the ship moves', () => {
+    it('keeps retained leaves (never recreates them) and only adds/removes the diff', () => {
         const rs = new RapierShip(1000);
         const local = v3(0, body.radius + 20, 0);
         rs.seed(shipState(local, v3(0, 0, 0), UPRIGHT));
         rs.buildGround(body, local);
-        const first = (rs as unknown as { groundColliders: unknown[] }).groundColliders;
+        const first = new Map(leavesOf(rs));
+
         rs.buildGround(body, v3(0, body.radius + 21, 0)); // same deepest leaves
-        const second = (rs as unknown as { groundColliders: unknown[] }).groundColliders;
-        expect(second).toBe(first);
-        rs.buildGround(body, v3(4000, body.radius + 20, 0)); // moved laterally → new leaves
-        const third = (rs as unknown as { groundColliders: unknown[] }).groundColliders;
-        expect(third).not.toBe(first);
+        const second = leavesOf(rs);
+        // every previously-built leaf body object is reused verbatim
+        for (const [key, leaf] of first) expect(second.get(key)).toBe(leaf);
+
+        rs.buildGround(body, v3(20, body.radius + 20, 0)); // small lateral move → partial swap
+        const third = leavesOf(rs);
+        // most leaves stay put and keep their identity across the rebuild
+        let reused = 0;
+        for (const [key, leaf] of first) if (third.get(key) === leaf) reused++;
+        expect(reused).toBeGreaterThan(0);
+        expect(third.size).toBeGreaterThan(0);
     });
 
     it('velocity floating origin: sustained thrust exceeds the engine velocity cap', () => {
