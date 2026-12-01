@@ -237,6 +237,19 @@ export class RapierShip {
     groundCenter(): Vec3 {
         return add(this.origin, this.groundLocal);
     }
+
+    // Rapier's debug lines for the current physics state, translated into the
+    // planet-centered local frame that matches state().r and groundCenter().
+    debugLines(): RAPIER.DebugRenderBuffers {
+        const buffers = this.world.debugRender();
+        const v = buffers.vertices;
+        for (let i = 0; i < v.length; i += 3) {
+            v[i] += this.origin.x;
+            v[i + 1] += this.origin.y;
+            v[i + 2] += this.origin.z;
+        }
+        return buffers;
+    }
 }
 
 // Triangle indices for an n×n quad grid of (n+1)² vertices in row-major order.

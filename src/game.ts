@@ -45,6 +45,7 @@ export class Game {
     warp = 1;
     requestedWarp = 1;
     view: 'flight' | 'map' = 'flight';
+    debugPhysics = false;
     command: Command = defaultCommand();
     target: Body | null = null;
     refBody: Body | null = null;
@@ -93,6 +94,7 @@ export class Game {
         if (cmd.warp > 0) this.requestedWarp = nextWarpStep(this.requestedWarp, 1);
         if (cmd.warp < 0) this.requestedWarp = nextWarpStep(this.requestedWarp, -1);
         if (cmd.map) this.view = this.view === 'flight' ? 'map' : 'flight';
+        if (cmd.debugPhysics) this.debugPhysics = !this.debugPhysics;
 
         if (cmd.sasToggle) {
             this.sas = !this.sas;
@@ -193,6 +195,7 @@ export class Game {
         this.command.fullThrottle = false;
         this.command.cut = false;
         this.command.map = false;
+        this.command.debugPhysics = false;
         this.command.sasToggle = false;
         this.command.sasMode = null;
         this.command.resetRef = false;
@@ -200,6 +203,11 @@ export class Game {
 
     hudRef(): Body {
         return this.refBody ?? this.central;
+    }
+
+    // Rapier debug line buffers (planet-centered local frame), or null when none exist yet.
+    debugLines(): { vertices: Float32Array; colors: Float32Array } | null {
+        return this.rapierActive ? this.rapier.debugLines() : null;
     }
 
     // HUD elements are relative to the central body, not the inertial frame.

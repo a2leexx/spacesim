@@ -10,6 +10,7 @@ export interface Command {
     cut: boolean; // X edge — cut engine (throttle to 0)
     warp: number; // edge: -1 / 0 / +1
     map: boolean; // edge
+    debugPhysics: boolean; // edge — toggle Rapier debug rendering
     sasToggle: boolean; // edge — T
     sasMode: OrbitSasMode | null; // edge — G/H, N/B, R/F
     resetRef: boolean; // edge — Backquote
@@ -26,6 +27,7 @@ export function defaultCommand(): Command {
         cut: false,
         warp: 0,
         map: false,
+        debugPhysics: false,
         sasToggle: false,
         sasMode: null,
         resetRef: false,
@@ -64,6 +66,7 @@ export class Input {
         if (e.code === 'KeyZ') this.command.fullThrottle = true;
         if (e.code === 'KeyX') this.command.cut = true;
         if (e.code === 'KeyM') this.command.map = true;
+        if (e.code === 'KeyP') this.command.debugPhysics = true;
         if (e.code === 'KeyT') this.command.sasToggle = true;
         if (e.code === 'KeyG') this.command.sasMode = 'prograde';
         if (e.code === 'KeyH') this.command.sasMode = 'retrograde';
@@ -91,6 +94,7 @@ export class Input {
         this.command.fullThrottle = false;
         this.command.cut = false;
         this.command.map = false;
+        this.command.debugPhysics = false;
         this.command.sasToggle = false;
         this.command.sasMode = null;
         this.command.resetRef = false;

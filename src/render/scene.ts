@@ -10,6 +10,7 @@ import { StarView } from './starView';
 import { BodiesView } from './bodiesView';
 import { AtmosphereView, systemStar, starFade } from './atmosphereView';
 import { CentralPlanetSurface } from './centralPlanetSurface';
+import { RapierDebugView } from './rapierDebugView';
 
 export class SceneManager {
     private renderer: THREE.WebGLRenderer;
@@ -23,6 +24,7 @@ export class SceneManager {
     private starView: StarView;
     private bodiesView: BodiesView;
     private atmosphereView: AtmosphereView;
+    private rapierDebug: RapierDebugView;
     private surfaces: CentralPlanetSurface;
 
     constructor(container: HTMLElement) {
@@ -61,6 +63,7 @@ export class SceneManager {
         this.starView = new StarView(this.scene);
         this.bodiesView = new BodiesView(this.scene, surfaces);
         this.atmosphereView = new AtmosphereView(this.scene);
+        this.rapierDebug = new RapierDebugView(this.scene);
 
         window.addEventListener('resize', this.onResize);
     }
@@ -85,6 +88,7 @@ export class SceneManager {
         const starPos = bodyPosition(game.fullWorld, star.id, game.time);
         const sunDir = norm(sub(starPos, planetPos));
         this.atmosphereView.update(game, planetPos, origin, sunDir);
+        this.rapierDebug.update(game, origin);
 
         const alt = len(sub(shipWorld, planetPos)) - game.central.radius;
         this.skybox.update(starFade(game.central.atmosphere, alt));
