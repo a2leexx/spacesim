@@ -1,8 +1,17 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import { v3, add, sub, scale, norm, cross, type Vec3 } from '../sim/vec3';
+import { v3, add, sub, scale, norm, type Vec3 } from '../sim/vec3';
 import { quatRotate, type Quat, type ShipState } from '../sim/ship';
 import { surfaceHeight } from '../sim/noise';
 import type { Body } from '../sim/body';
+import {
+    cubeToSphere,
+    selectNodes,
+    leafKey,
+    MAX_DEPTH,
+    SPLIT_K,
+    LEAF_GRID,
+    type QNode,
+} from '../sim/planetGrid';
 
 export const SHIP_HALF_HEIGHT = 4;
 const RECENTER_DIST = 10000;
@@ -14,47 +23,6 @@ export function heightAt(body: Body, x: number, z: number): number {
     return surfaceHeight(body, scale(norm(v3(x, body.radius, z)), body.radius));
 }
 
-// Quaternion for a right-handed orthonormal basis given as column vectors.
-function quatFromBasis(x: Vec3, y: Vec3, z: Vec3): Quat {
-    const m00 = x.x,
-        m01 = y.x,
-        m02 = z.x;
-    const m10 = x.y,
-        m11 = y.y,
-        m12 = z.y;
-    const m20 = x.z,
-        m21 = y.z,
-        m22 = z.z;
-    const tr = m00 + m11 + m22;
-    let w: number, qx: number, qy: number, qz: number;
-    if (tr > 0) {
-        const s = Math.sqrt(tr + 1) * 2;
-        w = 0.25 * s;
-        qx = (m21 - m12) / s;
-        qy = (m02 - m20) / s;
-        qz = (m10 - m01) / s;
-    } else if (m00 > m11 && m00 > m22) {
-        const s = Math.sqrt(1 + m00 - m11 - m22) * 2;
-        w = (m21 - m12) / s;
-        qx = 0.25 * s;
-        qy = (m01 + m10) / s;
-        qz = (m02 + m20) / s;
-    } else if (m11 > m22) {
-        const s = Math.sqrt(1 + m11 - m00 - m22) * 2;
-        w = (m02 - m20) / s;
-        qx = (m01 + m10) / s;
-        qy = 0.25 * s;
-        qz = (m12 + m21) / s;
-    } else {
-        const s = Math.sqrt(1 + m22 - m00 - m11) * 2;
-        w = (m10 - m01) / s;
-        qx = (m02 + m20) / s;
-        qy = (m12 + m21) / s;
-        qz = 0.25 * s;
-    }
-    return { w, x: qx, y: qy, z: qz };
-}
-
 export class RapierShip {
     private world: RAPIER.World;
     private body: RAPIER.RigidBody;
@@ -62,8 +30,13 @@ export class RapierShip {
     private frameVel: Vec3 = v3(0, 0, 0);
     private params: ShipState;
     private groundBody: RAPIER.RigidBody;
-    private groundCollider: RAPIER.Collider | null = null;
+    private groundColliders: RAPIER.Collider[] = [];
     private groundLocal: Vec3 = v3(0, 0, 0);
+    private groundBodyId: string | undefined;
+    private groundKey = '';
+    // Per-leaf 17×17 height scalars from surfaceHeight. Only the noise sampling is
+    // memoised; vertices are always rebuilt in float64 relative to the patch anchor.
+    private heightCache = new Map<string, Float32Array>();
     readonly mass: number;
 
     constructor(mass = 1000) {
@@ -116,43 +89,77 @@ export class RapierShip {
         );
     }
 
-    buildGround(body: Body, surfaceWorld: Vec3): void {
-        if (this.groundCollider) {
-            this.world.removeCollider(this.groundCollider, true);
-            this.groundCollider = null;
+    buildGround(body: Body, shipLocal: Vec3): void {
+        if (body.id !== this.groundBodyId) {
+            this.removeGround();
+            this.heightCache.clear();
+            this.groundBodyId = body.id;
+            this.groundKey = '';
         }
-        this.groundLocal = sub(surfaceWorld, this.origin);
-        const n = 32;
-        const span = 200;
-        const radial = norm(surfaceWorld);
-        const ref = Math.abs(radial.y) < 0.9 ? v3(0, 1, 0) : v3(1, 0, 0);
-        const tx = norm(cross(radial, ref));
-        const tz = cross(tx, radial); // right-handed: tx x radial = tz
-        const heights = new Float32Array((n + 1) * (n + 1));
-        for (let j = 0; j <= n; j++) {
-            for (let i = 0; i <= n; i++) {
-                const x = (i / n - 0.5) * span;
-                const z = (j / n - 0.5) * span;
-                const p = scale(
-                    norm(add(surfaceWorld, add(scale(tx, x), scale(tz, z)))),
-                    body.radius
-                );
-                heights[j * (n + 1) + i] = surfaceHeight(body, p);
+        const leaves = selectNodes(shipLocal, body.radius, MAX_DEPTH, SPLIT_K);
+        let maxDepth = 0;
+        for (const leaf of leaves) maxDepth = Math.max(maxDepth, leaf.depth);
+        const deepest = leaves.filter((leaf) => leaf.depth === maxDepth);
+        const key = deepest.map(leafKey).sort().join(',');
+        if (key === this.groundKey) return;
+        this.groundKey = key;
+
+        this.removeGround();
+        const center = scale(norm(shipLocal), body.radius); // patch anchor (planet-centered)
+        this.groundLocal = sub(center, this.origin);
+        const n = LEAF_GRID;
+        const indices = gridIndices(n);
+        for (const leaf of deepest) {
+            const heights = this.leafHeights(body, leaf);
+            const verts = new Float32Array((n + 1) * (n + 1) * 3);
+            const s = 2 ** leaf.depth;
+            for (let j = 0; j <= n; j++) {
+                for (let i = 0; i <= n; i++) {
+                    const u = (leaf.ix + i / n) / s;
+                    const v = (leaf.iz + j / n) / s;
+                    const dir = cubeToSphere(leaf.face, u, v);
+                    const r = body.radius + heights[j * (n + 1) + i];
+                    // float64 world point, then rebased to the patch anchor so the
+                    // Float32Array handed to Rapier holds only local metres.
+                    const k = (j * (n + 1) + i) * 3;
+                    verts[k] = dir.x * r - center.x;
+                    verts[k + 1] = dir.y * r - center.y;
+                    verts[k + 2] = dir.z * r - center.z;
+                }
             }
+            const desc = RAPIER.ColliderDesc.trimesh(verts, indices)
+                .setFriction(0.8)
+                .setRestitution(0);
+            this.groundColliders.push(this.world.createCollider(desc, this.groundBody));
         }
-        // Orient the heightfield so local X->tx, Y->radial, Z->tz, matching the
-        // tangent basis the heights were sampled in (otherwise ground is rotated
-        // relative to the visible terrain away from the pad).
-        const rot = quatFromBasis(tx, radial, tz);
-        const desc = RAPIER.ColliderDesc.heightfield(n, n, heights, { x: span, y: 1, z: span })
-            .setRotation({ x: rot.x, y: rot.y, z: rot.z, w: rot.w })
-            .setFriction(0.8)
-            .setRestitution(0);
-        this.groundCollider = this.world.createCollider(desc, this.groundBody);
         this.groundBody.setTranslation(
             { x: this.groundLocal.x, y: this.groundLocal.y, z: this.groundLocal.z },
             true
         );
+    }
+
+    private removeGround(): void {
+        for (const collider of this.groundColliders) this.world.removeCollider(collider, true);
+        this.groundColliders = [];
+    }
+
+    private leafHeights(body: Body, leaf: QNode): Float32Array {
+        const key = leafKey(leaf);
+        let heights = this.heightCache.get(key);
+        if (heights) return heights;
+        const n = LEAF_GRID;
+        const s = 2 ** leaf.depth;
+        heights = new Float32Array((n + 1) * (n + 1));
+        for (let j = 0; j <= n; j++) {
+            for (let i = 0; i <= n; i++) {
+                const u = (leaf.ix + i / n) / s;
+                const v = (leaf.iz + j / n) / s;
+                const dir = cubeToSphere(leaf.face, u, v);
+                heights[j * (n + 1) + i] = surfaceHeight(body, scale(dir, body.radius));
+            }
+        }
+        this.heightCache.set(key, heights);
+        return heights;
     }
 
     step(dt: number, accelWorld: Vec3, thrustAccel: number, torqueBody: Vec3): void {
@@ -226,8 +233,29 @@ export class RapierShip {
         };
     }
 
-    // Planet-centered point the ground patch is currently centered on.
+    // Planet-centered point the ground patch is currently anchored on.
     groundCenter(): Vec3 {
         return add(this.origin, this.groundLocal);
     }
+}
+
+// Triangle indices for an n×n quad grid of (n+1)² vertices in row-major order.
+function gridIndices(n: number): Uint32Array {
+    const indices = new Uint32Array(n * n * 6);
+    let k = 0;
+    for (let j = 0; j < n; j++) {
+        for (let i = 0; i < n; i++) {
+            const a = j * (n + 1) + i;
+            const b = a + 1;
+            const c = a + (n + 1);
+            const d = c + 1;
+            indices[k++] = a;
+            indices[k++] = c;
+            indices[k++] = b;
+            indices[k++] = b;
+            indices[k++] = c;
+            indices[k++] = d;
+        }
+    }
+    return indices;
 }

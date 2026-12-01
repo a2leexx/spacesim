@@ -96,7 +96,7 @@ describe('Game', () => {
         expect(g.ship.throttle).toBe(1);
     });
 
-    it('ground patch follows the ship laterally', () => {
+    it('ground colliders follow the ship laterally', () => {
         const g = new Game(createM1World());
         const pp = bodyPosition(g.fullWorld, '1a', 0);
         const pv = bodyVelocity(g.fullWorld, '1a', 0);
@@ -107,17 +107,14 @@ describe('Game', () => {
         for (let i = 0; i < 200; i++) g.frame(0.05);
         const pp2 = bodyPosition(g.fullWorld, g.central.id, g.time);
         const surf = scale(norm(sub(g.ship.r, pp2)), g.central.radius);
-        const lateral = len(
-            sub(
-                surf,
-                (
-                    g as unknown as {
-                        rapier: { groundCenter(): { x: number; y: number; z: number } };
-                    }
-                ).rapier.groundCenter()
-            )
-        );
-        expect(lateral).toBeLessThan(60);
+        // The patch anchor is rebuilt from the deepest leaves under the ship, so it
+        // tracks the ship instead of being left behind. It lags by at most one
+        // deepest-leaf span (coarser at altitude), not the ~1000 m the ship drifts.
+        const rapier = g as unknown as {
+            rapier: { groundCenter(): { x: number; y: number; z: number } };
+        };
+        const lateral = len(sub(surf, rapier.rapier.groundCenter()));
+        expect(lateral).toBeLessThan(200);
     });
 
     it('atmosphere does not wall orbital acceleration: drag < thrust at 20 km / 2000 m/s', () => {

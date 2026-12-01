@@ -116,26 +116,30 @@ describe('RapierShip', () => {
 
     it('contact: ship rests on the ground, does not fall through', () => {
         const rs = new RapierShip(1000);
-        const surface = v3(0, body.radius, 0); // spawn pad (flat)
-        rs.seed(shipState(v3(0, body.radius + 20, 0), v3(0, 0, 0), UPRIGHT));
-        rs.buildGround(body, surface);
+        const local = v3(0, body.radius + 20, 0); // spawn pad (flat)
+        rs.seed(shipState(local, v3(0, 0, 0), UPRIGHT));
         for (let i = 0; i < 240; i++) {
+            rs.buildGround(body, rs.state().r);
             rs.step(1 / 60, v3(0, -9.8, 0), 0, v3(0, 0, 0));
         }
         const st = rs.state();
         // visual hull bottom (center - SHIP_HALF_HEIGHT) must sit ON the surface,
-        // not buried: collider long axis must agree with the thrust/visual axis
+        // not buried: collider long axis must agree with the thrust/visual axis.
+        // Tolerance covers trimesh faceting between sampled height vertices.
         const bottom = st.r.y - SHIP_HALF_HEIGHT;
         expect(bottom).toBeGreaterThanOrEqual(body.radius - 0.1);
-        expect(bottom).toBeLessThanOrEqual(body.radius + 0.1);
+        expect(bottom).toBeLessThanOrEqual(body.radius + 0.5);
         expect(Math.abs(st.v.y)).toBeLessThan(0.5);
     });
 
     it('slow fall with a moving frame rests on ground (no CCD tunneling)', () => {
         const rs = new RapierShip(1000);
-        rs.seed(shipState(v3(0, body.radius + 200, 0), v3(0, -5, 0), UPRIGHT));
-        rs.buildGround(body, v3(0, body.radius, 0));
-        for (let i = 0; i < 600; i++) rs.step(0.05, v3(0, -9.8, 0), 0, v3(0, 0, 0));
+        const local = v3(0, body.radius + 200, 0);
+        rs.seed(shipState(local, v3(0, -5, 0), UPRIGHT));
+        for (let i = 0; i < 600; i++) {
+            rs.buildGround(body, rs.state().r);
+            rs.step(0.05, v3(0, -9.8, 0), 0, v3(0, 0, 0));
+        }
         const st = rs.state();
         // Gravity accelerates the 200 m drop to ~62 m/s; the impact may topple the
         // free-rotating ship (intended rigid-body behavior). What must hold: it
@@ -148,20 +152,37 @@ describe('RapierShip', () => {
         );
     });
 
-    it('ground collider is oriented to the local surface normal', () => {
+    it('builds one trimesh collider per deepest leaf and rests on the side of the planet', () => {
         const rs = new RapierShip(1000);
-        const surface = v3(body.radius, 0, 0); // side of planet: radial = +X
-        rs.seed(shipState(v3(body.radius + 20, 0, 0), v3(0, 0, 0)));
-        rs.buildGround(body, surface);
-        const q = (
-            rs as unknown as {
-                groundCollider: { rotation(): { w: number; x: number; y: number; z: number } };
-            }
-        ).groundCollider.rotation();
-        const up = quatRotate({ w: q.w, x: q.x, y: q.y, z: q.z }, v3(0, 1, 0));
-        expect(up.x).toBeCloseTo(1, 5);
-        expect(Math.abs(up.y)).toBeLessThan(1e-5);
-        expect(Math.abs(up.z)).toBeLessThan(1e-5);
+        const start = v3(body.radius + 300, 0, 0); // side of planet: radial = +X
+        rs.seed(shipState(start, v3(0, 0, 0), UPRIGHT));
+        rs.buildGround(body, start);
+        const colliders = (rs as unknown as { groundColliders: unknown[] }).groundColliders;
+        expect(colliders.length).toBeGreaterThan(0);
+
+        for (let i = 0; i < 600; i++) {
+            rs.buildGround(body, rs.state().r);
+            rs.step(1 / 60, v3(-9.8, 0, 0), 0, v3(0, 0, 0));
+        }
+        const st = rs.state();
+        // rests on whatever terrain is here (+X has a hill, ~32 m), never sinks below it
+        const alt = Math.hypot(st.r.x, st.r.y, st.r.z) - body.radius;
+        expect(alt).toBeGreaterThanOrEqual(-1);
+        expect(Math.abs(st.v.x)).toBeLessThan(0.5);
+    });
+
+    it('reuses colliders when the leaf set is unchanged, rebuilds when the ship moves', () => {
+        const rs = new RapierShip(1000);
+        const local = v3(0, body.radius + 20, 0);
+        rs.seed(shipState(local, v3(0, 0, 0), UPRIGHT));
+        rs.buildGround(body, local);
+        const first = (rs as unknown as { groundColliders: unknown[] }).groundColliders;
+        rs.buildGround(body, v3(0, body.radius + 21, 0)); // same deepest leaves
+        const second = (rs as unknown as { groundColliders: unknown[] }).groundColliders;
+        expect(second).toBe(first);
+        rs.buildGround(body, v3(4000, body.radius + 20, 0)); // moved laterally → new leaves
+        const third = (rs as unknown as { groundColliders: unknown[] }).groundColliders;
+        expect(third).not.toBe(first);
     });
 
     it('velocity floating origin: sustained thrust exceeds the engine velocity cap', () => {

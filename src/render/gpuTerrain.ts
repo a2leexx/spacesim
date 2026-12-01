@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import type { Body } from '../sim/body';
 import { add, scale, sub, type Vec3 } from '../sim/vec3';
 import { nodeDir, type QNode } from './planetQuadtree';
+import { LEAF_GRID } from '../sim/planetGrid';
 import { BIOME_GLSL, permutationTexture } from './planetSurfaceMaterial';
 
-export const GRID = 16;
+export const GRID = LEAF_GRID;
 const BORDER = 1;
 const SLOT_SIZE = GRID + 1 + 2 * BORDER;
 const ATLAS_SIZE = 1024;

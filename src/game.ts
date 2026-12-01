@@ -1,4 +1,4 @@
-import { v3, add, sub, scale, len, norm, type Vec3 } from './sim/vec3';
+import { v3, add, sub, len, type Vec3 } from './sim/vec3';
 import { createWorld, bodyPosition, bodyVelocity, dominantBody, type World } from './sim/world';
 import { accelerationAt } from './sim/gravity';
 import { dragAccel } from './sim/atmosphere';
@@ -75,7 +75,7 @@ export class Game {
             dragCoef: 0.0005, // Cd*A/m; higher values make the atmosphere a wall below orbit speed
         };
         this.rapier.seed({ ...this.ship, r: localR, v: v3(0, 0, 0) });
-        this.rapier.buildGround(this.central, v3(0, this.central.radius, 0));
+        this.rapier.buildGround(this.central, localR);
         this.rapierActive = true;
         this.sasTarget = this.ship.attitude;
     }
@@ -149,11 +149,14 @@ export class Game {
                 const lr = sub(this.ship.r, planetPos);
                 const lv = sub(this.ship.v, planetVel);
                 this.rapier.seed({ ...this.ship, r: lr, v: lv });
-                this.rapier.buildGround(dom, scale(norm(lr), dom.radius));
+                this.rapier.buildGround(dom, lr);
                 this.rapierActive = true;
                 this.rapierCentralId = dom.id;
             }
             const cur = this.rapier.state();
+            // Rebuild the leaf colliders when the deepest quadtree leaves under the
+            // ship change (same trigger the renderer uses). Cheap no-op otherwise.
+            this.rapier.buildGround(dom, cur.r);
             const localAlt = len(cur.r) - dom.radius;
             const g = accelerationAt(this.dynWorld, cur.r, this.time);
             const drag = dragAccel(dom.atmosphere, localAlt, cur.v, this.ship.dragCoef);
@@ -168,13 +171,6 @@ export class Game {
             this.ship.v = add(pvNew, st.v);
             this.ship.attitude = st.attitude;
             this.ship.omega = st.omega;
-            // The 200 m ground patch is local; recenter it under the ship when it
-            // travels laterally, otherwise sideways flight leaves the patch and falls
-            // through. Rebuild well inside the patch half-span (100 m).
-            const surfaceNow = scale(norm(sub(this.ship.r, ppNew)), dom.radius);
-            if (len(sub(surfaceNow, this.rapier.groundCenter())) > 60) {
-                this.rapier.buildGround(dom, surfaceNow);
-            }
         } else {
             this.rapierActive = false;
             const effThrottle = warp === 1 ? this.ship.throttle : 0;
