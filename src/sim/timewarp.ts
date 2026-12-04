@@ -1,14 +1,20 @@
-export const WARP_STEPS = [1, 2, 5, 10, 50, 100, 500, 1000, 5000, 10000];
+export const WARP_STEPS = [1, 2, 5, 10, 50, 100, 500, 1000, 5000, 10000, 50000, 100000];
 
-// Orbiter-style altitude limit (decade log-scale). Under thrust, warp is off.
+// Orbiter-style altitude limit (decade log-scale). Under thrust the warp is also
+// capped by THRUST_WARP_CAP so a burn can be time-accelerated in deep space
+// without letting the integrator take huge steps near a body.
+export const THRUST_WARP_CAP = 100;
+
 export function maxWarp(altitude: number, underThrust: boolean): number {
-    if (underThrust) return 1;
-    if (altitude < 1e3) return 1;
-    if (altitude < 1e4) return 5;
-    if (altitude < 1e5) return 50;
-    if (altitude < 1e6) return 500;
-    if (altitude < 1e7) return 5000;
-    return 10000;
+    let cap: number;
+    if (altitude < 1e3) cap = 1;
+    else if (altitude < 1e4) cap = 5;
+    else if (altitude < 1e5) cap = 50;
+    else if (altitude < 1e6) cap = 500;
+    else if (altitude < 1e7) cap = 5000;
+    else if (altitude < 1e9) cap = 10000;
+    else cap = 100000;
+    return underThrust ? Math.min(cap, THRUST_WARP_CAP) : cap;
 }
 
 // Largest WARP_STEP not exceeding both the requested warp and the altitude cap.

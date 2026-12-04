@@ -45,7 +45,7 @@ export function integrate(
     ship: ShipState,
     t0: number,
     t1: number,
-    maxSubsteps = 100000
+    maxSubsteps = 500000
 ): StateVector & { t: number } {
     const dom = dominantBody(world, ship.r, t0);
     let r = sub(ship.r, bodyPosition(world, dom.id, t0));

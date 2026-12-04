@@ -6,7 +6,7 @@ export class Skybox {
     constructor(private scene: THREE.Scene) {
         const n = 2000;
         const positions = new Float32Array(n * 3);
-        const radius = 1e12;
+        const radius = 1e14;
         for (let i = 0; i < n; i++) {
             // uniform-ish directions on a sphere
             const u = Math.random() * 2 - 1;

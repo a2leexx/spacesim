@@ -175,10 +175,11 @@ export class Game {
             this.ship.omega = st.omega;
         } else {
             this.rapierActive = false;
-            const effThrottle = warp === 1 ? this.ship.throttle : 0;
+            // Thrust is applied at any warp (capped by THRUST_WARP_CAP); the
+            // integrator's thrust term handles it. Near-surface still uses Rapier.
             const res = integrate(
                 this.fullWorld,
-                { ...this.ship, throttle: effThrottle },
+                { ...this.ship, throttle: this.ship.throttle },
                 this.time,
                 this.time + dtReal * warp
             );

@@ -38,7 +38,7 @@ export function createM1World(): World {
 // M3 content: home system + two neighboring star systems (flyable destinations).
 export function createUniverseWorld(): World {
     const home = createHomeWorld();
-    const D = 10000 * AU;
+    const D = 3000 * AU;
     const a3 = 2.1; // radians, direction of Star 3 in the XY plane
     const extra: Body[] = [
         {

@@ -45,8 +45,9 @@ export class Hud {
         targetLine = ''
     ): void {
         const sasLabel = sasMode ? `   SAS ${sasMode.replaceAll('-', ' ').toUpperCase()}` : '';
+        const warpLabel = warp >= 1000 ? `x${warp / 1000}k` : `x${warp}`;
         this.el.textContent =
-            `body: ${bodyName}   warp: x${warp}   thr: ${(throttle * 100).toFixed(0)}%${sasLabel}\n` +
+            `body: ${bodyName}   warp: ${warpLabel}   thr: ${(throttle * 100).toFixed(0)}%${sasLabel}\n` +
             `alt: ${fmt(h.altitude)}   spd: ${fmt(h.speed)}\n` +
             `apo: ${fmt(h.apoapsis)}   peri: ${fmt(h.periapsis)}   T: ${fmtTime(h.period)}` +
             (targetLine ? `\n${targetLine}` : '');

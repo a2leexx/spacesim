@@ -134,13 +134,13 @@ describe('Game', () => {
         expect(g.time).toBeCloseTo(0.2, 6);
     });
 
-    it('under thrust the warp is clamped to 1', () => {
+    it('under thrust the warp is capped (not forced to 1)', () => {
         const g = new Game(createM1World());
         setOrbit(g, 200e3);
         g.requestedWarp = 10000;
         g.ship.throttle = 1;
         g.frame(0.1);
-        expect(g.warp).toBe(1);
+        expect(g.warp).toBe(100); // THRUST_WARP_CAP, below the 200 km altitude cap of 500
     });
 
     it('warp change keeps altitude continuous', () => {

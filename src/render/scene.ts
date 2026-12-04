@@ -39,7 +39,7 @@ export class SceneManager {
             60,
             window.innerWidth / window.innerHeight,
             0.1,
-            1e13
+            1e15
         );
         this.camera.position.set(30, 20, 30);
 
