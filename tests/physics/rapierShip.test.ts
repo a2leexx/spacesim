@@ -173,6 +173,52 @@ describe('RapierShip', () => {
         expect(Math.abs(st.v.x)).toBeLessThan(0.5);
     });
 
+    it('ground trimesh triangles are wound outward (normals face away from the planet)', () => {
+        const rs = new RapierShip(1000);
+        const start = v3(0, body.radius + 20, 0);
+        rs.seed(shipState(start, v3(0, 0, 0), UPRIGHT));
+        rs.buildGround(body, start);
+        const leaves = (
+            rs as unknown as {
+                groundLeaves: Map<
+                    string,
+                    { body: RAPIER.RigidBody; anchor: { x: number; y: number; z: number } }
+                >;
+            }
+        ).groundLeaves;
+        let checked = 0;
+        for (const { body: leafBody, anchor } of leaves.values()) {
+            const shape = leafBody.collider(0)?.shape as unknown as {
+                vertices?: Float32Array;
+                indices?: Uint32Array;
+            };
+            if (!shape?.vertices || !shape.indices) continue;
+            const V = shape.vertices;
+            const I = shape.indices;
+            const pt = (k: number) => [
+                V[I[k] * 3] + anchor.x,
+                V[I[k] * 3 + 1] + anchor.y,
+                V[I[k] * 3 + 2] + anchor.z,
+            ];
+            for (let t = 0; t < I.length; t += 3) {
+                const [ax, ay, az] = pt(t);
+                const [bx, by, bz] = pt(t + 1);
+                const [cx, cy, cz] = pt(t + 2);
+                const e1 = [bx - ax, by - ay, bz - az];
+                const e2 = [cx - ax, cy - ay, cz - az];
+                const nx = e1[1] * e2[2] - e1[2] * e2[1];
+                const ny = e1[2] * e2[0] - e1[0] * e2[2];
+                const nz = e1[0] * e2[1] - e1[1] * e2[0];
+                const cxg = (ax + bx + cx) / 3;
+                const cyg = (ay + by + cy) / 3;
+                const czg = (az + bz + cz) / 3;
+                expect(nx * cxg + ny * cyg + nz * czg).toBeGreaterThan(0); // outward
+                checked++;
+            }
+        }
+        expect(checked).toBeGreaterThan(0);
+    });
+
     it('keeps retained leaves (never recreates them) and only adds/removes the diff', () => {
         const rs = new RapierShip(1000);
         const local = v3(0, body.radius + 20, 0);

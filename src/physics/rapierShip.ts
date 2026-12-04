@@ -286,16 +286,18 @@ function gridIndices(n: number): Uint32Array {
     let k = 0;
     for (let j = 0; j < n; j++) {
         for (let i = 0; i < n; i++) {
+            // vertex a=(i,j), b=(i+1,j), c=(i,j+1), d=(i+1,j+1); the (u,v) parametrisation
+            // is right-handed outward on every cube face, so this winding faces up/outward.
             const a = j * (n + 1) + i;
             const b = a + 1;
             const c = a + (n + 1);
             const d = c + 1;
             indices[k++] = a;
-            indices[k++] = c;
-            indices[k++] = b;
             indices[k++] = b;
             indices[k++] = c;
+            indices[k++] = b;
             indices[k++] = d;
+            indices[k++] = c;
         }
     }
     return indices;
