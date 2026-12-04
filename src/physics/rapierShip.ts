@@ -24,6 +24,9 @@ interface GroundLeaf {
 export const SHIP_HALF_HEIGHT = 4;
 const RECENTER_DIST = 10000;
 const RESET_SPEED = 300; // KSP-style: transfer local speed into the frame above this
+// Max ground displacement per physics substep. Larger per-step kinematic moves let
+// the contact solver slip the ship into the thin trimesh at high frame speed.
+const MAX_SUBSTEP_DIST = 0.5;
 
 // Terrain height above mean surface (metres) at local pad-relative coords (x, z).
 // Samples the shared global field so physics ground and visual terrain agree.
@@ -171,33 +174,45 @@ export class RapierShip {
     }
 
     step(dt: number, accelWorld: Vec3, thrustAccel: number, torqueBody: Vec3): void {
-        this.world.timestep = dt;
-        // The frame moves with the accumulated velocity: Rapier only integrates the
-        // small local linvel, so origin must carry frameVel*dt or position lags speed.
-        // The ground is fixed in the planet frame, so it shifts opposite the origin;
-        // driving it as a kinematic target lets CCD see its velocity (no tunneling).
-        const frameShift = scale(this.frameVel, dt);
-        this.origin = add(this.origin, frameShift);
-        // Each leaf body follows the frame: its anchor is planet-fixed, so relative
-        // to the (advancing) origin it slides back by frameShift.
-        for (const leaf of this.groundLeaves.values()) {
-            leaf.body.setNextKinematicTranslation({
-                x: leaf.anchor.x - this.origin.x,
-                y: leaf.anchor.y - this.origin.y,
-                z: leaf.anchor.z - this.origin.z,
-            });
+        // The frame carries the accumulated velocity, so every step the whole ground
+        // slides by frameVel*dt. At high frame speed a single large kinematic jump
+        // makes the solver lose grip: the ship rides the ground but slips deeper each
+        // frame and eventually wedges inside the thin trimesh. Split the frame into
+        // enough substeps to keep each ground move small — CCD and the contact solver
+        // then keep the ship on the surface.
+        const lv = this.body.linvel();
+        const relSpeed =
+            Math.hypot(this.frameVel.x, this.frameVel.y, this.frameVel.z) +
+            Math.hypot(lv.x, lv.y, lv.z);
+        const subSteps = Math.min(64, Math.max(1, Math.ceil((relSpeed * dt) / MAX_SUBSTEP_DIST)));
+        const subDt = dt / subSteps;
+        this.world.timestep = subDt;
+
+        for (let s = 0; s < subSteps; s++) {
+            // The frame moves with the accumulated velocity: Rapier only integrates
+            // the small local linvel, so origin must carry frameVel*dt or position
+            // lags speed. Each leaf body is planet-fixed, so relative to the advancing
+            // origin it slides back — driven as a kinematic target so CCD sees it.
+            this.origin = add(this.origin, scale(this.frameVel, subDt));
+            for (const leaf of this.groundLeaves.values()) {
+                leaf.body.setNextKinematicTranslation({
+                    x: leaf.anchor.x - this.origin.x,
+                    y: leaf.anchor.y - this.origin.y,
+                    z: leaf.anchor.z - this.origin.z,
+                });
+            }
+            this.body.resetForces(true);
+            this.body.resetTorques(true);
+            const rot = this.body.rotation();
+            const q: Quat = { w: rot.w, x: rot.x, y: rot.y, z: rot.z };
+            // thrust axis is body +Z, in world through the body's current rotation
+            const thrustDir = quatRotate(q, v3(0, 0, 1));
+            const force = scale(add(accelWorld, scale(thrustDir, thrustAccel)), this.mass);
+            this.body.addForce({ x: force.x, y: force.y, z: force.z }, true);
+            const torque = quatRotate(q, torqueBody);
+            this.body.addTorque({ x: torque.x, y: torque.y, z: torque.z }, true);
+            this.world.step();
         }
-        this.body.resetForces(true);
-        this.body.resetTorques(true);
-        const rot = this.body.rotation();
-        const q: Quat = { w: rot.w, x: rot.x, y: rot.y, z: rot.z };
-        // thrust axis is body +Z, in world through the body's current rotation
-        const thrustDir = quatRotate(q, v3(0, 0, 1));
-        const force = scale(add(accelWorld, scale(thrustDir, thrustAccel)), this.mass);
-        this.body.addForce({ x: force.x, y: force.y, z: force.z }, true);
-        const torque = quatRotate(q, torqueBody);
-        this.body.addTorque({ x: torque.x, y: torque.y, z: torque.z }, true);
-        this.world.step();
         this.recenter();
         this.resetVelocityFrame();
     }
