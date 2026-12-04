@@ -35,16 +35,39 @@ export function bodyVelocity(world: World, id: string, t: number): Vec3 {
     return add(bodyVelocity(world, b.parent, t), propagate(el, t).v);
 }
 
+// Hill-sphere (sphere of influence) radius of `body` about its parent: the region
+// where the body's own gravity dominates over the parent's tidal field.
+export function hillRadius(body: Body, parent: Body): number {
+    if (!body.orbit) return 0;
+    return body.orbit.a * Math.cbrt(body.mu / (3 * parent.mu));
+}
+
+// Dominant body at r: descend the hierarchy while the point lies inside a child's
+// Hill sphere. Root (star) is chosen by field strength so multi-star systems pick
+// the nearer sun; below that, Hill spheres decide which planet/moon owns the point.
 export function dominantBody(world: World, r: Vec3, t: number): Body {
-    let best = world.bodies[0];
+    let current = world.bodies[0];
     let bestInf = -1;
     for (const b of world.bodies) {
+        if (b.parent !== null) continue;
         const d = dist(r, bodyPosition(world, b.id, t));
         const inf = b.mu / (d * d);
         if (inf > bestInf) {
             bestInf = inf;
-            best = b;
+            current = b;
         }
     }
-    return best;
+    let descended = true;
+    while (descended) {
+        descended = false;
+        for (const b of world.bodies) {
+            if (b.parent !== current.id) continue;
+            if (dist(r, bodyPosition(world, b.id, t)) < hillRadius(b, current)) {
+                current = b;
+                descended = true;
+                break;
+            }
+        }
+    }
+    return current;
 }

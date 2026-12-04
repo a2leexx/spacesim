@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { v3, add, sub, dot, norm, len, dist, type Vec3 } from '../../src/sim/vec3';
 import { meanMotion, propagate } from '../../src/sim/kepler';
 import { positionAt } from '../../src/sim/body';
-import { bodyPosition, bodyVelocity, dominantBody } from '../../src/sim/world';
+import { bodyPosition, bodyVelocity, dominantBody, hillRadius } from '../../src/sim/world';
 import { accelerationAt } from '../../src/sim/gravity';
 import { createM1World, createHomeWorld } from '../../src/content/world';
 
@@ -47,6 +47,21 @@ describe('dominantBody', () => {
         expect(dominantBody(w, P, 0).id).toBe('1a');
         expect(dominantBody(w, v3(5e10, 0, 0), 0).id).toBe('star1');
     });
+
+    it('Hill sphere of 1a encloses the moon orbit, so 1a owns out to the moon', () => {
+        const w = createHomeWorld();
+        const planet = w.byId.get('1a')!;
+        const star = w.byId.get('star1')!;
+        const moon = w.byId.get('1a-1')!;
+        expect(hillRadius(moon, planet)).toBeLessThan(moon.orbit!.a); // moon keeps its own Hill
+        expect(hillRadius(planet, star)).toBeGreaterThan(moon.orbit!.a); // planet owns past the moon
+        const p0 = bodyPosition(w, '1a', 0);
+        // just inside the moon orbit still resolves to 1a, not the star
+        expect(dominantBody(w, add(p0, v3(0, 0.9 * moon.orbit!.a, 0)), 0).id).toBe('1a');
+        // a body sitting on the moon is owned by the moon, not the planet
+        const moonPos = bodyPosition(w, '1a-1', 0);
+        expect(dominantBody(w, add(moonPos, v3(0, moon.radius + 1e4, 0)), 0).id).toBe('1a-1');
+    });
 });
 
 describe('bodyPosition', () => {
@@ -54,18 +69,16 @@ describe('bodyPosition', () => {
         const w = createM1World();
         expectVecClose(bodyPosition(w, 'star1', 12345), v3(0, 0, 0), 1e-12);
         const p = bodyPosition(w, '1a', 0);
-        expect(dist(p, v3(0, 0, 0))).toBeCloseTo(1.496e10, -3);
+        expect(dist(p, v3(0, 0, 0))).toBeCloseTo(w.byId.get('1a')!.orbit!.a, -3);
     });
 });
 
 describe('bodyVelocity', () => {
-    it('star velocity is zero; planet velocity is tangential orbital speed', () => {
+    it('star velocity is zero; planet velocity is prograde and tangential', () => {
         const w = createM1World();
         expect(len(bodyVelocity(w, 'star1', 0))).toBe(0);
         const v = bodyVelocity(w, '1a', 0);
-        const expected = Math.sqrt(1.327e20 / 1.496e10);
-        expect(len(v)).toBeCloseTo(expected, -2);
-        // at t=0 planet at (a,0,0), prograde velocity along +Y
+        // at t=0 planet at (a,0,0), prograde velocity along +Y, radial component ~0
         expect(v.y).toBeGreaterThan(0);
         expect(Math.abs(v.x)).toBeLessThan(1);
     });

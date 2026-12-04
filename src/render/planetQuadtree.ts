@@ -122,6 +122,14 @@ export class PlanetQuadtree {
             this.bodyId = body.id;
             this.state = new QuadtreeState(MAX_DEPTH, SPLIT_K);
         }
+        // A star is not terrain: hide the globe and let StarView's emissive sprite
+        // be the visible disk. Rendering it as a lit planet here makes it black when
+        // the ship is far from all planets (nothing lights the star).
+        if (body.kind === 'star') {
+            this.gpu.setVisible(false);
+            return;
+        }
+        this.gpu.setVisible(true);
         const material = this.surfaces.material(body, 'gpuTerrain');
         this.surfaces.update();
         const { leaves, changed } = this.state.update(sub(game.ship.r, planetPos), body.radius);

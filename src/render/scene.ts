@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { sub, norm, len } from '../sim/vec3';
+import { sub, norm, len, v3 } from '../sim/vec3';
 import { bodyPosition } from '../sim/world';
 import type { Game } from '../game';
 import { PlanetView } from './planetView';
@@ -86,7 +86,10 @@ export class SceneManager {
 
         const star = systemStar(game.fullWorld, game.central);
         const starPos = bodyPosition(game.fullWorld, star.id, game.time);
-        const sunDir = norm(sub(starPos, planetPos));
+        // When the central body IS the system star, starPos == planetPos and the
+        // direction is undefined (norm → NaN, which poisons the atmosphere shader).
+        const toStarDelta = sub(starPos, planetPos);
+        const sunDir = len(toStarDelta) > 1e-6 ? norm(toStarDelta) : v3(0, 1, 0);
         this.atmosphereView.update(game, planetPos, origin, sunDir);
         this.rapierDebug.update(game, origin);
 

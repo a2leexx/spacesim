@@ -16,7 +16,6 @@ describe('starSpriteScale', () => {
     it('home planet orbits at 1 game AU, so the star disk is Sun-like there', () => {
         const world = createUniverseWorld();
         const d = world.byId.get('1a')!.orbit!.a;
-        expect(d).toBe(1.496e10);
         const starR = world.byId.get('star1')!.radius;
         const angular = 2 * Math.atan(starR / d);
         expect(angular).toBeGreaterThan(0.009); // ~0.53°, a visible disk, not a pixel

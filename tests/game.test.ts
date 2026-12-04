@@ -68,7 +68,9 @@ describe('Game', () => {
     it('spawns co-moving with the planet on the pad', () => {
         const g = new Game(createM1World());
         expect(g.ship.r.y).toBeCloseTo(R + SHIP_HALF_HEIGHT, 0);
-        expect(len(g.ship.v)).toBeCloseTo(Math.sqrt(1.327e20 / 1.496e10), -2);
+        // co-moving: ship velocity equals the planet's orbital velocity
+        const pv = bodyVelocity(g.fullWorld, '1a', 0);
+        expect(len(sub(g.ship.v, pv))).toBeLessThan(1);
         expect(g.warp).toBe(1);
         expect(g.view).toBe('flight');
     });

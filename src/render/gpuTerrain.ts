@@ -265,6 +265,10 @@ export class GpuTerrain {
         private renderer: THREE.WebGLRenderer
     ) {}
 
+    setVisible(visible: boolean): void {
+        if (this.mesh) this.mesh.visible = visible;
+    }
+
     update(
         body: Body,
         leaves: readonly TerrainLeaf[],

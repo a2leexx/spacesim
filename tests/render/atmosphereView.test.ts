@@ -25,11 +25,13 @@ describe('systemStar', () => {
 
 describe('shellRadius', () => {
     it('is planet radius plus atmosphere top', () => {
-        expect(shellRadius(world.byId.get('1a')!)).toBeCloseTo(6.371e5 + 100000, 6);
+        const b = world.byId.get('1a')!;
+        expect(shellRadius(b)).toBeCloseTo(b.radius + b.atmosphere!.top, 6);
     });
 
     it('is just the radius for an airless body', () => {
-        expect(shellRadius(world.byId.get('1c')!)).toBe(5.0e5);
+        const b = world.byId.get('1c')!;
+        expect(shellRadius(b)).toBe(b.radius);
     });
 });
 
