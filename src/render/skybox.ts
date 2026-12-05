@@ -6,6 +6,7 @@ export class Skybox {
     constructor(private scene: THREE.Scene) {
         const n = 2000;
         const positions = new Float32Array(n * 3);
+        const colors = new Float32Array(n * 3);
         const radius = 1e14;
         for (let i = 0; i < n; i++) {
             // uniform-ish directions on a sphere
@@ -15,11 +16,21 @@ export class Skybox {
             positions[i * 3] = radius * s * Math.cos(theta);
             positions[i * 3 + 1] = radius * u;
             positions[i * 3 + 2] = radius * s * Math.sin(theta);
+
+            // magnitude spread so the decorative background stays dimmer than
+            // the real star sprites: brightest ~0.55, typical ~0.2.
+            const brightness = 0.08 + Math.pow(Math.random(), 2) * 0.47;
+            const tint = 0.9 + Math.random() * 0.1;
+            colors[i * 3] = brightness * tint;
+            colors[i * 3 + 1] = brightness * tint;
+            colors[i * 3 + 2] = brightness;
         }
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
         const mat = new THREE.PointsMaterial({
             color: 0xffffff,
+            vertexColors: true,
             size: 1.5,
             sizeAttenuation: false,
             transparent: true,

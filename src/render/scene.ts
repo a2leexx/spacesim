@@ -81,7 +81,7 @@ export class SceneManager {
 
         this.planetView.update(game, planetPos, origin);
         this.shipView.update(game.ship, shipWorld, origin);
-        this.starView.update(game, origin);
+        this.starView.update(game, origin, this.camera, window.innerHeight);
         this.bodiesView.update(game, origin);
 
         const star = systemStar(game.fullWorld, game.central);
