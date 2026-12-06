@@ -47,6 +47,29 @@ export function mapKeys(pressed: Set<string>) {
 export class Input {
     command = defaultCommand();
     private pressed = new Set<string>();
+    // Touch/virtual sources, merged with the keyboard in consume(). Axes are
+    // -1..1; edge flags are set once and cleared by consume() like key edges.
+    private touch = { pitch: 0, yaw: 0, roll: 0, throttleUp: false, throttleDown: false };
+
+    setTouchAxis(axis: 'pitch' | 'yaw' | 'roll', value: number): void {
+        this.touch[axis] = value;
+    }
+
+    setTouchThrottle(up: boolean, down: boolean): void {
+        this.touch.throttleUp = up;
+        this.touch.throttleDown = down;
+    }
+
+    // Fire a command edge from a UI button (same effects as the matching key).
+    press(action: 'full' | 'cut' | 'warp+' | 'warp-' | 'map' | 'sas' | 'reset'): void {
+        if (action === 'full') this.command.fullThrottle = true;
+        else if (action === 'cut') this.command.cut = true;
+        else if (action === 'warp+') this.command.warp = 1;
+        else if (action === 'warp-') this.command.warp = -1;
+        else if (action === 'map') this.command.map = true;
+        else if (action === 'sas') this.command.sasToggle = true;
+        else if (action === 'reset') this.command.resetRef = true;
+    }
 
     attach(target: Window = window): void {
         target.addEventListener('keydown', this.onKeyDown);
@@ -84,11 +107,13 @@ export class Input {
 
     consume(): Command {
         const c = mapKeys(this.pressed);
-        this.command.pitch = c.pitch;
-        this.command.yaw = c.yaw;
-        this.command.roll = c.roll;
-        this.command.throttleUp = c.throttleUp;
-        this.command.throttleDown = c.throttleDown;
+        // Combine keyboard and touch axes; clamp so opposing inputs don't exceed 1.
+        const clamp = (v: number): number => Math.max(-1, Math.min(1, v));
+        this.command.pitch = clamp(c.pitch + this.touch.pitch);
+        this.command.yaw = clamp(c.yaw + this.touch.yaw);
+        this.command.roll = clamp(c.roll + this.touch.roll);
+        this.command.throttleUp = c.throttleUp || this.touch.throttleUp;
+        this.command.throttleDown = c.throttleDown || this.touch.throttleDown;
         const out = { ...this.command };
         this.command.warp = 0;
         this.command.fullThrottle = false;

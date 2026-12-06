@@ -4,6 +4,7 @@ import { createUniverseWorld } from './content/world';
 import { SceneManager } from './render/scene';
 import { Input } from './ui/input';
 import { Hud } from './ui/hud';
+import { TouchControls } from './ui/touch';
 import { Map3DView } from './ui/map3d';
 import { dist } from './sim/vec3';
 import { bodyPosition } from './sim/world';
@@ -21,6 +22,7 @@ async function boot(): Promise<void> {
     const map = new Map3DView(app, scene.mapRenderer(), scene.surfaceMaterials());
     const input = new Input();
     input.attach();
+    new TouchControls(app, input);
     const hud = new Hud(document.querySelector<HTMLPreElement>('#hud')!);
 
     let last = performance.now();

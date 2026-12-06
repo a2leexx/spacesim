@@ -34,11 +34,110 @@
                 position: fixed;
                 bottom: 10px;
                 left: 12px;
+                right: 12px;
                 color: #8899aa;
                 font:
                     12px ui-monospace,
                     monospace;
                 pointer-events: none;
+                z-index: 2;
+                white-space: normal;
+            }
+            /* Touch controls: shown only on coarse-pointer devices (set .active
+               from TouchControls). The overlay itself lets touches through to the
+               canvas for orbit; interactive children opt back in. */
+            #touch {
+                position: fixed;
+                inset: 0;
+                z-index: 5;
+                display: none;
+                pointer-events: none;
+                touch-action: none;
+                user-select: none;
+                -webkit-user-select: none;
+            }
+            #touch.active {
+                display: block;
+            }
+            #touch button {
+                pointer-events: auto;
+                touch-action: none;
+                color: #cfe3ff;
+                background: rgba(20, 30, 45, 0.55);
+                border: 1px solid rgba(120, 160, 210, 0.5);
+                border-radius: 12px;
+                font: 600 16px/1 ui-monospace, monospace;
+                padding: 0;
+                -webkit-tap-highlight-color: transparent;
+            }
+            #touch button.on {
+                background: rgba(80, 140, 220, 0.7);
+                border-color: #9ecbff;
+            }
+            #touch.active ~ #hud,
+            #hud.touch {
+                top: 62px;
+            }            #touch-top {
+                position: fixed;
+                top: 10px;
+                left: 50%;
+                transform: translateX(-50%);
+                display: flex;
+                gap: 8px;
+            }
+            #touch-top button {
+                min-width: 52px;
+                height: 40px;
+                padding: 0 10px;
+            }
+            #stick {
+                position: fixed;
+                left: 24px;
+                bottom: 24px;
+                width: 132px;
+                height: 132px;
+                border-radius: 50%;
+                background: rgba(20, 30, 45, 0.45);
+                border: 1px solid rgba(120, 160, 210, 0.45);
+                pointer-events: auto;
+                touch-action: none;
+            }
+            #stick-knob {
+                position: absolute;
+                left: 50%;
+                top: 50%;
+                width: 56px;
+                height: 56px;
+                margin: -28px 0 0 -28px;
+                border-radius: 50%;
+                background: rgba(120, 170, 230, 0.7);
+                border: 1px solid #9ecbff;
+                pointer-events: none;
+            }
+            #touch-right {
+                position: fixed;
+                right: 20px;
+                bottom: 24px;
+                display: grid;
+                grid-template-columns: 56px 56px;
+                gap: 10px;
+            }
+            #touch-right button {
+                height: 52px;
+                font-size: 20px;
+            }
+            #touch-roll {
+                position: fixed;
+                left: 170px;
+                bottom: 30px;
+                display: flex;
+                flex-direction: column;
+                gap: 10px;
+            }
+            #touch-roll button {
+                width: 52px;
+                height: 52px;
+                font-size: 20px;
             }
         </style>
     </head>
