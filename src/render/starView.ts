@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { sub, len, type Vec3 } from '../sim/vec3';
 import { bodyPosition } from '../sim/world';
 import type { Game } from '../game';
+import { planckColor, starBrightness, SUN_TEMPERATURE } from './appearance';
 
 // Exposure: turns the star's packed pixel radiance into screen radiance.
 // ~2e5 puts a neighbour at 3000 AU near white when its flux is packed into the
@@ -46,15 +47,24 @@ function smoothstep(a: number, b: number, x: number): number {
 //     flux: flux = EXPOSURE * (trueRadius / coreRadius)² ∝ 1/d² in that regime.
 //   - Total incident flux (∝ 1/d²) drives a logarithmic glare halo and spikes,
 //     so nearby suns read as visually bright stars, not flat points.
-export function starScreen(radius: number, distance: number, pxPerRad: number): StarScreen {
+//   - Temperature enters as a separate multiplier (T / T_sun)^4: it scales
+//     brightness (∝ R²T⁴) but NOT angular size — white dwarfs are hot yet tiny,
+//     red giants are cool yet huge, so radius and temperature are independent.
+export function starScreen(
+    radius: number,
+    distance: number,
+    pxPerRad: number,
+    temperature: number = SUN_TEMPERATURE
+): StarScreen {
+    const s = starBrightness(temperature);
     const finite = distance > 0;
     const trueRadiusPx = finite ? (radius / distance) * pxPerRad : Infinity;
     const coreRadiusPx = Math.max(trueRadiusPx, MIN_CORE_PX);
     const coverage = finite ? (trueRadiusPx / coreRadiusPx) ** 2 : 1;
-    const flux = EXPOSURE * coverage;
+    const flux = EXPOSURE * coverage * s;
 
     // Total flux the lens collects (dropping constants): ∝ trueRadius² ∝ 1/d².
-    const total = finite ? EXPOSURE * trueRadiusPx * trueRadiusPx : EXPOSURE;
+    const total = finite ? EXPOSURE * trueRadiusPx * trueRadiusPx * s : EXPOSURE * s;
     const logTotal = Math.log10(Math.max(total, 1));
     const glareRadiusPx = GLARE_MIN_PX + GLARE_LOG_SCALE * Math.max(0, logTotal);
 
@@ -91,6 +101,8 @@ uniform float uCoreRadiusPx;
 uniform float uGlareRadiusPx;
 uniform float uFlux;
 uniform float uSpikeStrength;
+uniform vec3 uCoreColor;
+uniform vec3 uHaloColor;
 varying vec2 vUv;
 void main() {
   vec2 c = (vUv - 0.5) * 2.0;
@@ -112,8 +124,8 @@ void main() {
   float spikeFall = clamp(1.0 - d / gr, 0.0, 1.0);
   float spike = spikeFn * spikeFall * spikeFall * uSpikeStrength;
 
-  vec3 coreCol = vec3(1.0, 0.98, 0.93);
-  vec3 haloCol = vec3(1.0, 0.74, 0.45);
+  vec3 coreCol = uCoreColor;
+  vec3 haloCol = uHaloColor;
   vec3 col = e * (core * coreCol + halo * 0.55 * haloCol + spike * 0.9 * haloCol);
   gl_FragColor = vec4(col, 1.0);
   #include <logdepthbuf_fragment>
@@ -128,6 +140,8 @@ function starMaterial(): THREE.ShaderMaterial {
             uGlareRadiusPx: { value: GLARE_MIN_PX },
             uFlux: { value: EXPOSURE },
             uSpikeStrength: { value: 0 },
+            uCoreColor: { value: new THREE.Color(1.0, 0.98, 0.93) },
+            uHaloColor: { value: new THREE.Color(1.0, 0.74, 0.45) },
             uViewportHeightPx: { value: 800 },
             uTanHalfFov: { value: Math.tan((30 * Math.PI) / 180) },
         },
@@ -166,7 +180,8 @@ export class StarView {
             const p = sub(bodyPosition(game.fullWorld, b.id, game.time), origin);
             mesh.position.set(p.x, p.y, p.z);
 
-            const screen = starScreen(b.radius, len(p), pxPerRad);
+            const temperature = b.appearance?.temperature ?? SUN_TEMPERATURE;
+            const screen = starScreen(b.radius, len(p), pxPerRad, temperature);
             const u = (mesh.material as THREE.ShaderMaterial).uniforms;
             u.uQuadRadiusPx.value = screen.quadRadiusPx;
             u.uCoreRadiusPx.value = screen.coreRadiusPx;
@@ -175,6 +190,14 @@ export class StarView {
             u.uSpikeStrength.value = screen.spikeStrength;
             u.uViewportHeightPx.value = viewportHeightPx;
             u.uTanHalfFov.value = tanHalfFov;
+
+            // Colour from the star's temperature: the core is nearly white-hot,
+            // the halo keeps the full spectral tint.
+            const tint = planckColor(temperature);
+            (u.uHaloColor.value as THREE.Color).setHex(tint);
+            (u.uCoreColor.value as THREE.Color)
+                .setHex(tint)
+                .lerp(new THREE.Color(1, 1, 1), 0.5);
         }
     }
 }

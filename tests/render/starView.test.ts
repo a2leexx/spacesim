@@ -7,6 +7,7 @@ import {
     HALO,
 } from '../../src/render/starView';
 import { createUniverseWorld } from '../../src/content/world';
+import { SUN_TEMPERATURE } from '../../src/render/appearance';
 
 const AU = 1.496e10;
 // Focal length in CSS px for a 60deg vertical fov and an 800px-tall canvas.
@@ -14,10 +15,9 @@ const PX_PER_RAD = 800 / 2 / Math.tan((30 * Math.PI) / 180);
 
 const world = createUniverseWorld();
 const star1 = world.byId.get('star1')!;
-const star3 = world.byId.get('star3')!;
 
-function at(au: number, radius = star1.radius) {
-    return starScreen(radius, au * AU, PX_PER_RAD);
+function at(au: number, radius = star1.radius, temperature = SUN_TEMPERATURE) {
+    return starScreen(radius, au * AU, PX_PER_RAD, temperature);
 }
 
 describe('reinhard', () => {
@@ -83,12 +83,6 @@ describe('starScreen — point source', () => {
         expect(EXPOSURE).toBeGreaterThan(1e5);
     });
 
-    it('gives both suns the same point footprint at their null point', () => {
-        const a = at(3000, star1.radius);
-        const b = at(3000, star3.radius);
-        expect(a.coreRadiusPx).toBe(b.coreRadiusPx);
-        expect(a.glareRadiusPx).toBe(b.glareRadiusPx);
-    });
 });
 
 describe('starScreen — glare is visual, not photometric', () => {
@@ -107,5 +101,30 @@ describe('starScreen — glare is visual, not photometric', () => {
         expect(at(1).spikeStrength).toBe(1);
         expect(at(50).spikeStrength).toBeGreaterThan(0.2);
         expect(at(3000).spikeStrength).toBe(0);
+    });
+});
+
+describe('starScreen — temperature scales brightness, not size', () => {
+    it('flux grows as T^4 at fixed radius and distance', () => {
+        const cool = at(50, star1.radius, SUN_TEMPERATURE);
+        const hot = at(50, star1.radius, 2 * SUN_TEMPERATURE);
+        expect(hot.flux / cool.flux).toBeCloseTo(16, 6);
+    });
+
+    it('angular (core) size is independent of temperature', () => {
+        const cool = at(2, star1.radius, 3000);
+        const hot = at(2, star1.radius, 30000);
+        expect(hot.coreRadiusPx).toBeCloseTo(cool.coreRadiusPx, 9);
+    });
+
+    it('a white dwarf is blue but dimmer than the Sun at equal distance', () => {
+        // R = 0.013 R_sun, T = 15000 K.
+        const wd = at(1, 0.013 * star1.radius, 15000);
+        const sun = at(1, star1.radius, SUN_TEMPERATURE);
+        expect(wd.flux).toBeLessThan(sun.flux);
+    });
+
+    it('default temperature (omitted) matches the Sun', () => {
+        expect(at(50).flux).toBeCloseTo(at(50, star1.radius, SUN_TEMPERATURE).flux, 9);
     });
 });

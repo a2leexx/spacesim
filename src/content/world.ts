@@ -17,6 +17,7 @@ export function createM1World(): World {
             orbit: null,
             spin: 0,
             atmosphere: null,
+            appearance: { temperature: 5772 },
             position: v3(0, 0, 0),
         },
         {
@@ -46,11 +47,12 @@ export function createUniverseWorld(): World {
             name: 'Star 2',
             kind: 'star',
             mu: 5e19,
-            radius: 6.96e7,
+            radius: 6.96e7 * 79,
             parent: null,
             orbit: null,
             spin: 0,
             atmosphere: null,
+            appearance: { temperature: 12100 * 4 },
             position: v3(D, 0, 0),
         },
         {
@@ -75,6 +77,7 @@ export function createUniverseWorld(): World {
             orbit: null,
             spin: 0,
             atmosphere: null,
+            appearance: { temperature: 9700 },
             position: v3(D * Math.cos(a3), D * Math.sin(a3), 0),
         },
         {
@@ -106,6 +109,7 @@ export function createHomeWorld(): World {
             orbit: null,
             spin: 0,
             atmosphere: null,
+            appearance: { temperature: 5772 },
             position: v3(0, 0, 0),
         },
         {

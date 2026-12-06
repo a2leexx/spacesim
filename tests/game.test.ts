@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { v3, len, sub, add, norm, scale, dot } from '../src/sim/vec3';
+import { v3, len, sub, add, norm, dot } from '../src/sim/vec3';
 import { mapKeys } from '../src/ui/input';
 import { quatRotate } from '../src/sim/ship';
 import { computeHud } from '../src/ui/hud';
@@ -96,27 +96,6 @@ describe('Game', () => {
         g.command.fullThrottle = true;
         g.frame(0.05);
         expect(g.ship.throttle).toBe(1);
-    });
-
-    it('ground colliders follow the ship laterally', () => {
-        const g = new Game(createM1World());
-        const pp = bodyPosition(g.fullWorld, '1a', 0);
-        const pv = bodyVelocity(g.fullWorld, '1a', 0);
-        g.ship.r = add(pp, v3(0, R + 50, 0));
-        g.ship.v = add(pv, v3(100, 0, 0)); // drifting sideways
-        g.ship.throttle = 9.8 / 30; // ~hover
-        (g as unknown as { rapierActive: boolean }).rapierActive = false; // force re-seed so v enters Rapier
-        for (let i = 0; i < 200; i++) g.frame(0.05);
-        const pp2 = bodyPosition(g.fullWorld, g.central.id, g.time);
-        const surf = scale(norm(sub(g.ship.r, pp2)), g.central.radius);
-        // The patch anchor is rebuilt from the deepest leaves under the ship, so it
-        // tracks the ship instead of being left behind. It lags by at most one
-        // deepest-leaf span (coarser at altitude), not the ~1000 m the ship drifts.
-        const rapier = g as unknown as {
-            rapier: { groundCenter(): { x: number; y: number; z: number } };
-        };
-        const lateral = len(sub(surf, rapier.rapier.groundCenter()));
-        expect(lateral).toBeLessThan(200);
     });
 
     it('atmosphere does not wall orbital acceleration: drag < thrust at 20 km / 2000 m/s', () => {

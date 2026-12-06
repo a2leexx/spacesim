@@ -26,7 +26,10 @@ export interface Body {
     orbit: Orbit | null;
     spin: number;
     atmosphere: Atmosphere | null;
-    appearance?: { color: number };
+    // Stars: radius and temperature are independent (white dwarfs are hot but
+    // tiny, red giants are cool but huge). Temperature drives colour and, via
+    // T^4, brightness; radius drives angular size.
+    appearance?: { color?: number; temperature?: number };
     position?: Vec3; // fixed position for root bodies (stars)
 }
 
