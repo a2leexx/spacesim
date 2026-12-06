@@ -17,14 +17,16 @@ describe('GPU terrain', () => {
 
     it('reuses departing slots without moving retained tiles or partially applying overflow', () => {
         const slots = new TerrainSlots(2);
-        expect(slots.sync([a, b])).toEqual([a, b]);
+        expect(slots.ensure([a, b])).toBe(true);
         const first = slots.slotOf(a);
         const second = slots.slotOf(b);
         expect(first).not.toBe(second);
-        expect(slots.sync([b, c])).toEqual([c]);
-        expect(slots.slotOf(b)).toBe(second);
-        expect(slots.slotOf(c)).toBe(first);
-        expect(slots.sync([a, b, c])).toBeNull();
-        expect(slots.sync([b, c])).toEqual([]);
+        // Releasing b frees its slot; ensure can then place c in it while a stays put.
+        slots.release([`${b.face}/${b.depth}/${b.ix}/${b.iz}`]);
+        expect(slots.ensure([a, c])).toBe(true);
+        expect(slots.slotOf(a)).toBe(first);
+        expect(slots.slotOf(c)).toBe(second);
+        // A third distinct node does not fit the two-slot atlas.
+        expect(slots.ensure([a, b, c])).toBe(false);
     });
 });

@@ -19,6 +19,12 @@ export interface TerrainLeaf {
 
 const keyOf = ({ face, depth, ix, iz }: QNode): string => `${face}/${depth}/${ix}/${iz}`;
 
+// How many height tiles may be baked per frame. A LOD refinement can add a few
+// hundred leaves at once; baking them all in one frame spikes to ~60 ms. Spreading
+// the bake over successive frames keeps frames smooth (new tiles appear over a
+// few frames instead of popping in all at once on a stall).
+export const BAKE_BUDGET_PER_FRAME = 24;
+
 export function terrainAnchor(node: QNode, radius: number, planetPos: Vec3, origin: Vec3): Vec3 {
     return add(sub(planetPos, origin), scale(nodeDir(node), radius));
 }
@@ -35,23 +41,34 @@ export class TerrainSlots {
         return this.slots.get(keyOf(node));
     }
 
-    sync(nodes: readonly QNode[]): QNode[] | null {
-        if (nodes.length > this.free.length + this.slots.size) return null;
-        const active = new Set(nodes.map(keyOf));
-        for (const [key, slot] of this.slots) {
-            if (!active.has(key)) {
-                this.slots.delete(key);
-                this.free.push(slot);
-            }
+    has(node: QNode): boolean {
+        return this.slots.has(keyOf(node));
+    }
+
+    keys(): Iterable<string> {
+        return this.slots.keys();
+    }
+
+    // Reserve a slot for every node. Allocation only; the (expensive) tile bake
+    // is scheduled separately so it can be throttled across frames.
+    ensure(nodes: readonly QNode[]): boolean {
+        let need = 0;
+        for (const n of nodes) if (!this.slots.has(keyOf(n))) need++;
+        if (need > this.free.length) return false;
+        for (const n of nodes) {
+            const key = keyOf(n);
+            if (!this.slots.has(key)) this.slots.set(key, this.free.pop()!);
         }
-        const added: QNode[] = [];
-        for (const node of nodes) {
-            const key = keyOf(node);
-            if (this.slots.has(key)) continue;
-            this.slots.set(key, this.free.pop()!);
-            added.push(node);
+        return true;
+    }
+
+    release(keys: Iterable<string>): void {
+        for (const key of keys) {
+            const slot = this.slots.get(key);
+            if (slot === undefined) continue;
+            this.slots.delete(key);
+            this.free.push(slot);
         }
-        return added;
     }
 }
 
@@ -161,6 +178,8 @@ class TerrainHeightAtlas {
         depthBuffer: false,
     });
     private slots = new TerrainSlots(CAPACITY);
+    private framebufferChecked = false;
+    private framebufferOk = false;
     private scene = new THREE.Scene();
     private camera = new THREE.Camera();
     private geometry = new THREE.PlaneGeometry(2, 2);
@@ -212,22 +231,53 @@ class TerrainHeightAtlas {
         return [(slot % SLOTS_PER_SIDE) * SLOT_SIZE, Math.floor(slot / SLOTS_PER_SIDE) * SLOT_SIZE];
     }
 
-    sync(nodes: readonly QNode[]): boolean {
-        const added = this.slots.sync(nodes);
-        if (!added) return false;
-        if (!added.length) return true;
+    has(node: QNode): boolean {
+        return this.slots.has(node);
+    }
+
+    // Reserve slots for the requested nodes without baking. Returns false if the
+    // atlas cannot hold them all.
+    reserve(nodes: readonly QNode[]): boolean {
+        return this.slots.ensure(nodes);
+    }
+
+    release(keys: Iterable<string>): void {
+        this.slots.release(keys);
+    }
+
+    keys(): Iterable<string> {
+        return this.slots.keys();
+    }
+
+    // Bake up to `budget` tiles from the given batch. Returns the keys that were
+    // baked so the caller can mark them ready. The framebuffer is verified once
+    // (composition is fixed for the atlas lifetime) rather than every frame.
+    bake(batch: readonly QNode[], budget: number): string[] | null {
         const renderer = this.renderer;
+        const gl = renderer.getContext();
+        if (!this.framebufferChecked) {
+            renderer.setRenderTarget(this.target);
+            this.framebufferOk = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+            renderer.setRenderTarget(null);
+            this.framebufferChecked = true;
+        }
+        if (!this.framebufferOk) return null;
+        if (batch.length === 0) return [];
+
         const previousTarget = renderer.getRenderTarget();
         const previousFace = renderer.getActiveCubeFace();
         const previousLevel = renderer.getActiveMipmapLevel();
         const autoClear = renderer.autoClear;
         renderer.autoClear = false;
+        const baked: string[] = [];
         try {
-            renderer.setRenderTarget(this.target);
-            const gl = renderer.getContext();
-            if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) return false;
-            for (const node of added) {
-                const [x, y] = this.originOf(node);
+            const count = Math.min(budget, batch.length);
+            for (let i = 0; i < count; i++) {
+                const node = batch[i];
+                const slot = this.slots.slotOf(node);
+                if (slot === undefined) continue; // released meanwhile
+                const x = (slot % SLOTS_PER_SIDE) * SLOT_SIZE;
+                const y = Math.floor(slot / SLOTS_PER_SIDE) * SLOT_SIZE;
                 const size = 2 ** -node.depth;
                 this.target.viewport.set(x, y, SLOT_SIZE, SLOT_SIZE);
                 renderer.setRenderTarget(this.target);
@@ -235,8 +285,9 @@ class TerrainHeightAtlas {
                 this.material.uniforms.uTile.value.set(node.ix * size, node.iz * size, size);
                 this.material.uniforms.uSlot.value.set(x, y);
                 renderer.render(this.scene, this.camera);
+                baked.push(keyOf(node));
             }
-            return true;
+            return baked;
         } finally {
             renderer.autoClear = autoClear;
             renderer.setRenderTarget(previousTarget, previousFace, previousLevel);
@@ -255,10 +306,17 @@ export class GpuTerrain {
     private atlas: TerrainHeightAtlas | undefined;
     private mesh: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> | undefined;
     private body: Body | undefined;
-    private leaves: readonly TerrainLeaf[] | undefined;
     private failed = false;
     private overflow = false;
     private translation = new THREE.Matrix4();
+    // Height tiles whose bake has finished, so they are safe to draw. The
+    // scheduler below keeps a parent drawable until its children are ready,
+    // which removes the one-frame bake spike without leaving holes.
+    private ready = new Set<string>();
+    // Last known stitch masks for tiles we stand in for. When a parent is shown
+    // while its children bake, it reuses the neighbour depths it last saw, so its
+    // edge stitching stays correct.
+    private neighborCache = new Map<string, NeighborDepths>();
 
     constructor(
         private scene: THREE.Scene,
@@ -305,36 +363,108 @@ export class GpuTerrain {
             this.mesh.name = 'GPU terrain';
             this.scene.add(this.mesh);
         }
-        if (leaves !== this.leaves) {
-            if (!this.atlas.sync(leaves.map(({ node }) => node))) {
-                this.dispose();
-                this.failed = true;
-                console.error('GPU terrain height atlas framebuffer is incomplete.');
-                return;
-            }
-            const tile = this.mesh.geometry.getAttribute('terrainTile');
-            const slot = this.mesh.geometry.getAttribute('terrainSlot');
-            leaves.forEach(({ node, neighbors }, i) => {
-                const size = 2 ** -node.depth;
-                const [x, y] = this.atlas!.originOf(node);
-                const mask = neighbors.reduce(
-                    (bits, depth, edge) => (depth === node.depth - 1 ? bits | (1 << edge) : bits),
-                    0
-                );
-                tile.setXYZW(i, node.face, node.ix * size, node.iz * size, size);
-                slot.setXYZ(i, x, y, mask);
-            });
-            tile.needsUpdate = true;
-            slot.needsUpdate = true;
-            this.mesh.count = leaves.length;
-            this.leaves = leaves;
+
+        const display = this.schedule(leaves);
+        this.draw(display, planetPos, origin);
+    }
+
+    // Demand-driven scheduler. For each requested leaf we keep the nearest ready
+    // tile on its ancestor chain, so nothing is ever drawn with an unbaked slot.
+    // Newly requested tiles are reserved and baked a bounded number per frame;
+    // tiles no longer needed and not part of the display set are released.
+    private schedule(leaves: readonly TerrainLeaf[]): TerrainLeaf[] {
+        const atlas = this.atlas!;
+        const ready = this.ready;
+
+        // Reserve slots for every requested tile that still needs baking.
+        const toBake: QNode[] = [];
+        for (const { node } of leaves) {
+            const key = keyOf(node);
+            if (ready.has(key)) continue;
+            if (!atlas.has(node) && !atlas.reserve([node])) continue; // atlas full: skip
+            toBake.push(node);
         }
-        leaves.forEach(({ node }, i) => {
-            const p = terrainAnchor(node, body.radius, planetPos, origin);
-            this.mesh!.setMatrixAt(i, this.translation.makeTranslation(p.x, p.y, p.z));
-        });
-        this.mesh.instanceMatrix.needsUpdate = true;
-        this.mesh.visible = true;
+        // Coarse tiles first: they cover the most area, so the surface fills in
+        // top-down and a stale coarse parent is replaced as early as possible.
+        toBake.sort((a, b) => a.depth - b.depth);
+        const baked = atlas.bake(toBake, BAKE_BUDGET_PER_FRAME);
+        if (baked === null) {
+            this.dispose();
+            this.failed = true;
+            console.error('GPU terrain height atlas framebuffer is incomplete.');
+            return [];
+        }
+        for (const key of baked) ready.add(key);
+
+        // Display set: the nearest ready ancestor of each requested leaf.
+        const display: TerrainLeaf[] = [];
+        const shown = new Set<string>();
+        for (const { node: reqNode, neighbors } of leaves) {
+            this.neighborCache.set(keyOf(reqNode), neighbors);
+            let node: QNode | null = reqNode;
+            while (node) {
+                const key = keyOf(node);
+                if (ready.has(key)) {
+                    if (!shown.has(key)) {
+                        const nb = this.neighborCache.get(key) ?? [
+                            node.depth,
+                            node.depth,
+                            node.depth,
+                            node.depth,
+                        ];
+                        display.push({ node, neighbors: nb });
+                        shown.add(key);
+                    }
+                    break;
+                }
+                node = node.depth > 0 ? parentNode(node) : null;
+            }
+        }
+
+        // Release slots no longer needed by the display set or the bake queue.
+        const keepReady = new Set<string>();
+        for (const leaf of leaves) {
+            let node: QNode | null = leaf.node;
+            while (node) {
+                const key = keyOf(node);
+                if (ready.has(key)) {
+                    keepReady.add(key);
+                    break;
+                }
+                node = node.depth > 0 ? parentNode(node) : null;
+            }
+        }
+        const keepPending = new Set(toBake.map(keyOf));
+        const drop: string[] = [];
+        for (const key of atlas.keys()) if (!keepReady.has(key) && !keepPending.has(key)) drop.push(key);
+        atlas.release(drop);
+        for (const key of drop) ready.delete(key);
+
+        return display;
+    }
+
+    private draw(leaves: TerrainLeaf[], planetPos: Vec3, origin: Vec3): void {
+        const mesh = this.mesh!;
+        const tile = mesh.geometry.getAttribute('terrainTile');
+        const slot = mesh.geometry.getAttribute('terrainSlot');
+        for (let i = 0; i < leaves.length; i++) {
+            const { node, neighbors } = leaves[i];
+            const size = 2 ** -node.depth;
+            const [x, y] = this.atlas!.originOf(node);
+            const mask = neighbors.reduce(
+                (bits, depth, edge) => (depth === node.depth - 1 ? bits | (1 << edge) : bits),
+                0
+            );
+            tile.setXYZW(i, node.face, node.ix * size, node.iz * size, size);
+            slot.setXYZ(i, x, y, mask);
+            const p = terrainAnchor(node, this.body!.radius, planetPos, origin);
+            mesh.setMatrixAt(i, this.translation.makeTranslation(p.x, p.y, p.z));
+        }
+        tile.needsUpdate = true;
+        slot.needsUpdate = true;
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.count = leaves.length;
+        mesh.visible = true;
     }
 
     private dispose(): void {
@@ -347,8 +477,13 @@ export class GpuTerrain {
         this.mesh = undefined;
         this.atlas?.dispose();
         this.atlas = undefined;
-        this.leaves = undefined;
+        this.ready.clear();
+        this.neighborCache.clear();
     }
+}
+
+function parentNode(n: QNode): QNode {
+    return { face: n.face, depth: n.depth - 1, ix: n.ix >> 1, iz: n.iz >> 1 };
 }
 
 function createTerrainGrid(): THREE.BufferGeometry {
