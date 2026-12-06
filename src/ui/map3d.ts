@@ -91,6 +91,7 @@ export class Map3DView {
             1e12
         );
         this.controls = new OrbitControls(this.camera, canvas);
+        this.controls.enabled = false; // flight view owns the shared canvas first
         this.controls.enableDamping = true;
         this.controls.minDistance = 1e5;
         this.controls.maxDistance = 1e16;
@@ -137,6 +138,9 @@ export class Map3DView {
         }
 
         this.visible = v;
+        // Both views share one canvas, so enable only the active view's controls.
+        // Otherwise wheel/gesture input drives the flight and map cameras at once.
+        this.controls.enabled = v;
         this.help.style.display = v ? 'block' : 'none';
         if (v) {
             if (this.game) this.focusId = this.game.central.id;

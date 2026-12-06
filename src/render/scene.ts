@@ -160,8 +160,16 @@ export class SceneManager {
         this.sun.position.set(toStar.x * 1e7, toStar.y * 1e7, toStar.z * 1e7);
         this.sun.target.position.set(0, 0, 0);
 
-        this.controls.update();
-        if (game.view !== 'map') this.renderView(game, origin);
+        // Only the active view's controls may react to input: both views share the
+        // same canvas, so leaving both enabled made wheel/gesture zoom drive both
+        // cameras at once. Disable flight controls in map mode and skip their
+        // update so map input cannot leak into the flight camera.
+        const flightActive = game.view !== 'map';
+        this.controls.enabled = flightActive;
+        if (flightActive) {
+            this.controls.update();
+            this.renderView(game, origin);
+        }
     }
 
     // Opaque scene → colour+depth target, composite its colour to the screen,
