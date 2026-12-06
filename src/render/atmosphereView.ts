@@ -122,6 +122,11 @@ void main() {
   float phM = 3.0 / (8.0 * PI) * ((1.0 - g * g) * (1.0 + mu * mu)) /
     ((2.0 + g * g) * pow(1.0 + g * g - 2.0 * g * mu, 1.5));
   vec3 color = uSunIntensity * (sumR * uBetaR * phR + sumM * uBetaM * phM);
+  // This material predates the opaque pass being captured into a linear render
+  // target; its colour was tuned as final sRGB and drawn straight to the canvas.
+  // Now the composite encodes the whole frame, so linearise here to keep the sky
+  // looking exactly as before instead of being gamma-encoded twice.
+  color = pow(max(color, vec3(0.0)), vec3(2.2));
   gl_FragColor = vec4(color, 1.0);
   #include <logdepthbuf_fragment>
 }

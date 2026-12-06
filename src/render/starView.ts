@@ -20,6 +20,9 @@ export const GLARE_LOG_SCALE = 3.5;
 // Diffraction spikes fade in only for bright sources, so distant points stay clean.
 export const SPIKE_LOG_START = 2;
 export const SPIKE_LOG_FULL = 4.5;
+// Minimum fraction of the core probes that must be covered before a star is
+// collapsed entirely. Below this the star stays visible with its halo dimmed.
+export const FULL_OCCLUSION = 0.999;
 
 export interface StarScreen {
     quadRadiusPx: number;
@@ -39,6 +42,35 @@ export function reinhard(x: number): number {
 function smoothstep(a: number, b: number, x: number): number {
     const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
     return t * t * (3 - 2 * t);
+}
+
+// Inverse of three's logarithmic depth encoding. With `logarithmicDepthBuffer`
+// the opaque pass writes gl_FragDepth = log2(1 + w) · fc · 0.5, where w is the
+// view-space distance and fc = 2·ln2 / ln(far + 1). Decoding recovers w so the
+// star pass can compare its own distance against the captured depth.
+export function logDepthToViewDistance(depth: number, fc: number): number {
+    return Math.pow(2, (2 * depth) / fc) - 1;
+}
+
+// Forward encoding, exported for round-trip tests and for callers building
+// synthetic depth values.
+export function viewDistanceToLogDepth(distance: number, fc: number): number {
+    return (Math.log2(1 + distance) * fc) / 2;
+}
+
+// Fraction of depth samples (0..1) that lie in front of the star: the centre
+// sample plus a ring around the core. 0 = fully visible, 1 = fully hidden.
+export function occlusionFraction(
+    depths: readonly number[],
+    starDistance: number,
+    fc: number
+): number {
+    if (depths.length === 0) return 0;
+    let hits = 0;
+    for (const d of depths) {
+        if (logDepthToViewDistance(d, fc) < starDistance * 0.9999) hits++;
+    }
+    return hits / depths.length;
 }
 
 // Photometry for one star on screen.
@@ -78,19 +110,59 @@ const VERT = /* glsl */ `
 #include <common>
 #include <logdepthbuf_pars_vertex>
 uniform float uQuadRadiusPx;
+uniform float uCoreRadiusPx;
 uniform float uViewportHeightPx;
+uniform float uViewportWidthPx;
 uniform float uTanHalfFov;
+uniform sampler2D uDepthTex;
+uniform vec2 uDepthSize;
+uniform float uDepthFC;
+uniform float uFullOcclusion;
 varying vec2 vUv;
+varying float vOcclusion;
+varying float vStarDistance;
+
+float viewDistance(float d) {
+  return exp2((2.0 * d) / uDepthFC) - 1.0;
+}
+
+float depthAt(vec2 uv) {
+  ivec2 p = ivec2(clamp(uv, vec2(0.0), vec2(1.0)) * uDepthSize);
+  return texelFetch(uDepthTex, p, 0).r;
+}
+
 void main() {
   vUv = uv;
-  // Billboard: place the quad around the star's view-space center, sized so
-  // its radius is exactly uQuadRadiusPx pixels at that depth.
   vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-  float depth = max(-mv.z, 1e-9);
-  float unitsPerPx = 2.0 * depth * uTanHalfFov / uViewportHeightPx;
+  float dist = max(-mv.z, 1e-9);
+  vStarDistance = dist;
+
+  // Occlusion probes: the star centre plus eight points on the core circle.
+  // A sample in front of the star means the opaque scene covers that point.
+  vec4 clipC = projectionMatrix * mv;
+  vec2 uvC = (clipC.xy / clipC.w) * 0.5 + 0.5;
+  vec2 rpx = vec2(uCoreRadiusPx / uViewportWidthPx, uCoreRadiusPx / uViewportHeightPx);
+  float hit = 0.0;
+  const int N = 8;
+  for (int i = 0; i < N; i++) {
+    float a = (float(i) / float(N)) * 6.2831853;
+    vec2 uvS = uvC + vec2(cos(a) * rpx.x, sin(a) * rpx.y);
+    if (viewDistance(depthAt(uvS)) < dist * 0.9999) hit += 1.0;
+  }
+  if (viewDistance(depthAt(uvC)) < dist * 0.9999) hit += 1.0;
+  vOcclusion = hit / float(N + 1);
+
+  // Billboard: place the quad around the star's view-space centre, sized so
+  // its radius is exactly uQuadRadiusPx pixels at that depth.
+  float unitsPerPx = 2.0 * dist * uTanHalfFov / uViewportHeightPx;
   mv.xy += position.xy * (uQuadRadiusPx * unitsPerPx);
   gl_Position = projectionMatrix * mv;
   #include <logdepthbuf_vertex>
+
+  // Fully hidden: collapse the quad off-screen so no core, halo or spikes stay.
+  if (vOcclusion >= uFullOcclusion) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+  }
 }
 `;
 
@@ -103,36 +175,60 @@ uniform float uFlux;
 uniform float uSpikeStrength;
 uniform vec3 uCoreColor;
 uniform vec3 uHaloColor;
+uniform sampler2D uDepthTex;
+uniform float uDepthFC;
 varying vec2 vUv;
+varying float vOcclusion;
+varying float vStarDistance;
+
+float viewDistance(float d) {
+  return exp2((2.0 * d) / uDepthFC) - 1.0;
+}
+
 void main() {
+  // Per-pixel depth test against the opaque scene captured in uDepthTex: this
+  // is what the hardware depth test used to do, now sampled from the texture
+  // because the star pass runs after the depth buffer has been resolved away.
+  float d = texelFetch(uDepthTex, ivec2(gl_FragCoord.xy), 0).r;
+  if (viewDistance(d) < vStarDistance * 0.9999) discard;
+
   vec2 c = (vUv - 0.5) * 2.0;
-  float d = length(c) * uQuadRadiusPx;   // distance from center, in pixels
+  float dist = length(c) * uQuadRadiusPx;   // distance from center, in pixels
   float ang = atan(c.y, c.x);
 
   float e = uFlux / (1.0 + uFlux);       // Reinhard tone map
 
   // Core disk with a soft edge at the true angular radius.
-  float core = 1.0 - smoothstep(uCoreRadiusPx * 0.75, uCoreRadiusPx, d);
+  float core = 1.0 - smoothstep(uCoreRadiusPx * 0.75, uCoreRadiusPx, dist);
 
   // Glare halo: quadratic falloff from the core edge out to the glare radius.
   float gr = max(uGlareRadiusPx, uCoreRadiusPx + 1.0);
-  float h = clamp(1.0 - (d - uCoreRadiusPx) / (gr - uCoreRadiusPx), 0.0, 1.0);
+  float h = clamp(1.0 - (dist - uCoreRadiusPx) / (gr - uCoreRadiusPx), 0.0, 1.0);
   float halo = h * h;
 
   // Diffraction spikes: four rays (|cos 2θ| peaks), fading with distance.
   float spikeFn = pow(abs(cos(ang * 2.0)), 32.0);
-  float spikeFall = clamp(1.0 - d / gr, 0.0, 1.0);
+  float spikeFall = clamp(1.0 - dist / gr, 0.0, 1.0);
   float spike = spikeFn * spikeFall * spikeFall * uSpikeStrength;
 
-  vec3 coreCol = uCoreColor;
-  vec3 haloCol = uHaloColor;
-  vec3 col = e * (core * coreCol + halo * 0.55 * haloCol + spike * 0.9 * haloCol);
+  // When the disk is partly covered, kill the part of the halo and spikes that
+  // would otherwise shine in empty sky around the occluder's silhouette.
+  float clear = 1.0 - clamp(vOcclusion, 0.0, 1.0);
+
+  vec3 col = e * (core * uCoreColor + halo * 0.55 * uHaloColor * clear + spike * 0.9 * uHaloColor * clear);
   gl_FragColor = vec4(col, 1.0);
   #include <logdepthbuf_fragment>
 }
 `;
 
-function starMaterial(): THREE.ShaderMaterial {
+function fallbackDepthTexture(): THREE.DataTexture {
+    // 1×1 far-plane depth so an unset source never hides stars.
+    const texture = new THREE.DataTexture(new Uint8Array([255]), 1, 1, THREE.RedFormat);
+    texture.needsUpdate = true;
+    return texture;
+}
+
+function starMaterial(depth: { texture: THREE.Texture; size: THREE.Vector2; fc: number }): THREE.ShaderMaterial {
     return new THREE.ShaderMaterial({
         uniforms: {
             uQuadRadiusPx: { value: MIN_CORE_PX * HALO },
@@ -143,14 +239,21 @@ function starMaterial(): THREE.ShaderMaterial {
             uCoreColor: { value: new THREE.Color(1.0, 0.98, 0.93) },
             uHaloColor: { value: new THREE.Color(1.0, 0.74, 0.45) },
             uViewportHeightPx: { value: 800 },
+            uViewportWidthPx: { value: 800 },
             uTanHalfFov: { value: Math.tan((30 * Math.PI) / 180) },
+            uDepthTex: { value: depth.texture },
+            uDepthSize: { value: depth.size.clone() },
+            uDepthFC: { value: depth.fc },
+            uFullOcclusion: { value: FULL_OCCLUSION },
         },
         vertexShader: VERT,
         fragmentShader: FRAG,
         transparent: true,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
-        depthTest: true,
+        // The hardware depth buffer no longer holds the scene when stars draw;
+        // the fragment shader performs the depth test from uDepthTex instead.
+        depthTest: false,
     });
 }
 
@@ -158,13 +261,47 @@ function starMaterial(): THREE.ShaderMaterial {
 // The core subtends the true angular size while resolved, then holds a pixel
 // footprint and fades by 1/d². A logarithmic glare halo and diffraction spikes
 // grow with total flux, so nearby suns read as bright stars at any distance.
+//
+// Stars render after the opaque scene has been captured into a colour+depth
+// target. The vertex shader probes that depth around the core; any occlusion
+// fades the halo and spikes, and a fully covered star is collapsed entirely —
+// so no glare shines in the empty sky around a planet or the ship.
 export class StarView {
     private meshes = new Map<string, THREE.Mesh>();
     private geometry = new THREE.PlaneGeometry(2, 2);
+    private fallbackDepth = fallbackDepthTexture();
+    private depth = {
+        texture: this.fallbackDepth as THREE.Texture,
+        size: new THREE.Vector2(1, 1),
+        fc: (2 * Math.LN2) / Math.log(1e15 + 1),
+    };
 
     constructor(private scene: THREE.Scene) {}
 
-    update(game: Game, origin: Vec3, camera: THREE.PerspectiveCamera, viewportHeightPx: number): void {
+    // Point the shaders at the opaque pass's depth texture. Called from the
+    // SceneManager whenever the render target is created or resized.
+    setDepthSource(texture: THREE.Texture, size: THREE.Vector2, fc: number): void {
+        this.depth.texture = texture;
+        this.depth.size.copy(size);
+        this.depth.fc = fc;
+        for (const mesh of this.meshes.values()) {
+            this.applyDepth(mesh.material as THREE.ShaderMaterial);
+        }
+    }
+
+    private applyDepth(material: THREE.ShaderMaterial): void {
+        material.uniforms.uDepthTex.value = this.depth.texture;
+        (material.uniforms.uDepthSize.value as THREE.Vector2).copy(this.depth.size);
+        material.uniforms.uDepthFC.value = this.depth.fc;
+    }
+
+    update(
+        game: Game,
+        origin: Vec3,
+        camera: THREE.PerspectiveCamera,
+        viewportHeightPx: number,
+        viewportWidthPx: number
+    ): void {
         const tanHalfFov = 1 / camera.projectionMatrix.elements[5];
         const pxPerRad = viewportHeightPx / 2 / tanHalfFov;
 
@@ -172,7 +309,7 @@ export class StarView {
             if (b.kind !== 'star') continue;
             let mesh = this.meshes.get(b.id);
             if (!mesh) {
-                mesh = new THREE.Mesh(this.geometry, starMaterial());
+                mesh = new THREE.Mesh(this.geometry, starMaterial(this.depth));
                 mesh.frustumCulled = false;
                 this.meshes.set(b.id, mesh);
                 this.scene.add(mesh);
@@ -189,6 +326,7 @@ export class StarView {
             u.uFlux.value = screen.flux;
             u.uSpikeStrength.value = screen.spikeStrength;
             u.uViewportHeightPx.value = viewportHeightPx;
+            u.uViewportWidthPx.value = viewportWidthPx;
             u.uTanHalfFov.value = tanHalfFov;
 
             // Colour from the star's temperature: the core is nearly white-hot,

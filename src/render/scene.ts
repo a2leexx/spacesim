@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { sub, norm, len, v3 } from '../sim/vec3';
+import { sub, norm, len, v3, type Vec3 } from '../sim/vec3';
 import { bodyPosition } from '../sim/world';
 import type { Game } from '../game';
 import { PlanetView } from './planetView';
@@ -12,9 +12,12 @@ import { AtmosphereView, systemStar, starFade } from './atmosphereView';
 import { CentralPlanetSurface } from './centralPlanetSurface';
 import { RapierDebugView } from './rapierDebugView';
 
+const _drawingBufferSize = new THREE.Vector2();
+
 export class SceneManager {
     private renderer: THREE.WebGLRenderer;
     private scene: THREE.Scene;
+    private starScene: THREE.Scene;
     private camera: THREE.PerspectiveCamera;
     private controls: OrbitControls;
     private sun: THREE.DirectionalLight;
@@ -26,6 +29,12 @@ export class SceneManager {
     private atmosphereView: AtmosphereView;
     private rapierDebug: RapierDebugView;
     private surfaces: CentralPlanetSurface;
+    // The opaque scene is captured here so stars can read its depth before
+    // drawing; the colour attachment is composited to the screen afterwards.
+    private sceneTarget: THREE.WebGLRenderTarget;
+    private compositeScene = new THREE.Scene();
+    private compositeCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    private compositeMaterial: THREE.ShaderMaterial;
 
     constructor(container: HTMLElement) {
         this.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
@@ -35,6 +44,7 @@ export class SceneManager {
 
         this.scene = new THREE.Scene();
         this.scene.background = new THREE.Color(0x000005);
+        this.starScene = new THREE.Scene();
         this.camera = new THREE.PerspectiveCamera(
             60,
             window.innerWidth / window.innerHeight,
@@ -60,18 +70,67 @@ export class SceneManager {
         this.planetView = new PlanetView(this.scene, surfaces, this.renderer);
         this.shipView = new ShipView(this.scene);
         this.skybox = new Skybox(this.scene);
-        this.starView = new StarView(this.scene);
+        this.starView = new StarView(this.starScene);
         this.bodiesView = new BodiesView(this.scene, surfaces);
         this.atmosphereView = new AtmosphereView(this.scene);
         this.rapierDebug = new RapierDebugView(this.scene);
 
+        this.sceneTarget = this.createSceneTarget();
+        this.compositeMaterial = new THREE.ShaderMaterial({
+            uniforms: { uColor: { value: this.sceneTarget.texture } },
+            vertexShader: /* glsl */ `
+                varying vec2 vUv;
+                void main() {
+                    vUv = uv;
+                    gl_Position = vec4(position.xy, 0.0, 1.0);
+                }
+            `,
+            fragmentShader: /* glsl */ `
+                uniform sampler2D uColor;
+                varying vec2 vUv;
+                void main() {
+                    // The target holds working-space (linear) colour, so convert
+                    // to the renderer's output space here, matching what drawing
+                    // directly to the canvas would have done.
+                    gl_FragColor = sRGBTransferOETF(vec4(texture2D(uColor, vUv).rgb, 1.0));
+                }
+            `,
+            depthTest: false,
+            depthWrite: false,
+        });
+        this.compositeScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.compositeMaterial));
+
         window.addEventListener('resize', this.onResize);
+    }
+
+    private createSceneTarget(): THREE.WebGLRenderTarget {
+        const size = this.renderer.getDrawingBufferSize(_drawingBufferSize);
+        const width = size.x;
+        const height = size.y;
+        const depthTexture = new THREE.DepthTexture(width, height, THREE.UnsignedIntType);
+        const target = new THREE.WebGLRenderTarget(width, height, {
+            // The opaque pass writes working-space (linear) colour; an 8-bit linear
+            // buffer quantises dark space/terrain to zero. Half-float keeps it intact.
+            type: THREE.HalfFloatType,
+            depthTexture,
+            depthBuffer: true,
+            stencilBuffer: false,
+        });
+        // MSAA keeps terrain/body edges smooth; three resolves the multisampled
+        // depth buffer into the depth texture, so the star probes still read it.
+        target.samples = 4;
+        const fc = (2 * Math.LN2) / Math.log(this.camera.far + 1);
+        this.starView.setDepthSource(depthTexture, new THREE.Vector2(width, height), fc);
+        return target;
     }
 
     private onResize = (): void => {
         this.camera.aspect = window.innerWidth / window.innerHeight;
         this.camera.updateProjectionMatrix();
         this.renderer.setSize(window.innerWidth, window.innerHeight);
+        this.sceneTarget.dispose();
+        this.sceneTarget = this.createSceneTarget();
+        (this.compositeMaterial.uniforms.uColor.value as THREE.Texture) = this.sceneTarget.texture;
     };
 
     render(game: Game): void {
@@ -81,7 +140,6 @@ export class SceneManager {
 
         this.planetView.update(game, planetPos, origin);
         this.shipView.update(game.ship, shipWorld, origin);
-        this.starView.update(game, origin, this.camera, window.innerHeight);
         this.bodiesView.update(game, origin);
 
         const star = systemStar(game.fullWorld, game.central);
@@ -103,7 +161,25 @@ export class SceneManager {
         this.sun.target.position.set(0, 0, 0);
 
         this.controls.update();
-        if (game.view !== 'map') this.renderer.render(this.scene, this.camera);
+        if (game.view !== 'map') this.renderView(game, origin);
+    }
+
+    // Opaque scene → colour+depth target, composite its colour to the screen,
+    // then stars on top with their shaders reading the target's depth.
+    private renderView(game: Game, origin: Vec3): void {
+        this.renderer.setRenderTarget(this.sceneTarget);
+        this.renderer.render(this.scene, this.camera);
+        this.renderer.setRenderTarget(null);
+        this.renderer.render(this.compositeScene, this.compositeCamera);
+
+        const px = this.renderer.getDrawingBufferSize(_drawingBufferSize);
+        this.starView.update(game, origin, this.camera, px.y, px.x);
+        // Stars are additive on top of the composited frame; the implicit clear
+        // of render() would wipe it, so turn autoClear off for this pass.
+        const autoClear = this.renderer.autoClear;
+        this.renderer.autoClear = false;
+        this.renderer.render(this.starScene, this.camera);
+        this.renderer.autoClear = autoClear;
     }
 
     surfaceMaterials(): CentralPlanetSurface {
