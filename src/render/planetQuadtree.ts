@@ -140,6 +140,6 @@ export class PlanetQuadtree {
                 neighbors: indexedNeighborDepths(node, index),
             }));
         }
-        this.gpu.update(body, this.gpuLeaves, planetPos, origin, material);
+        this.gpu.update(body, this.gpuLeaves, planetPos, origin, material, game.time);
     }
 }

@@ -3,6 +3,7 @@ import { sub, type Vec3 } from '../sim/vec3';
 import { bodyPosition, type World } from '../sim/world';
 import type { Body } from '../sim/body';
 import type { Game } from '../game';
+import { rotationQuat } from '../sim/rotation';
 
 export interface SurfaceMaterialProvider {
     material(body: Body, kind: 'sphere'): THREE.MeshStandardMaterial;
@@ -36,6 +37,10 @@ export class BodiesView {
             mesh.visible = true;
             const p = sub(bodyPosition(game.fullWorld, b.id, game.time), origin);
             mesh.position.set(p.x, p.y, p.z);
+            // Spin the visual sphere with the body's rotation so surface features
+            // turn under the stars (rendering is inertial).
+            const q = rotationQuat(b.rotation, game.time);
+            mesh.quaternion.set(q.x, q.y, q.z, q.w);
         }
         for (const [id, mesh] of this.meshes) {
             if (id === game.central.id) mesh.visible = false;

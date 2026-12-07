@@ -4,6 +4,7 @@ import { add, scale, sub, type Vec3 } from '../sim/vec3';
 import { nodeDir, type QNode } from './planetQuadtree';
 import { LEAF_GRID } from '../sim/planetGrid';
 import { BIOME_GLSL, permutationTexture } from './planetSurfaceMaterial';
+import { rotationQuat } from '../sim/rotation';
 
 export const GRID = LEAF_GRID;
 const BORDER = 1;
@@ -309,6 +310,8 @@ export class GpuTerrain {
     private failed = false;
     private overflow = false;
     private translation = new THREE.Matrix4();
+    private rotationMatrix = new THREE.Matrix4();
+    private quat3 = new THREE.Quaternion();
     // Height tiles whose bake has finished, so they are safe to draw. The
     // scheduler below keeps a parent drawable until its children are ready,
     // which removes the one-frame bake spike without leaving holes.
@@ -332,7 +335,8 @@ export class GpuTerrain {
         leaves: readonly TerrainLeaf[],
         planetPos: Vec3,
         origin: Vec3,
-        material: THREE.MeshStandardMaterial
+        material: THREE.MeshStandardMaterial,
+        t: number
     ): void {
         if (body !== this.body) {
             this.dispose();
@@ -365,7 +369,7 @@ export class GpuTerrain {
         }
 
         const display = this.schedule(leaves);
-        this.draw(display, planetPos, origin);
+        this.draw(display, planetPos, origin, t);
     }
 
     // Demand-driven scheduler. For each requested leaf we keep the nearest ready
@@ -443,10 +447,19 @@ export class GpuTerrain {
         return display;
     }
 
-    private draw(leaves: TerrainLeaf[], planetPos: Vec3, origin: Vec3): void {
+    private draw(leaves: TerrainLeaf[], planetPos: Vec3, origin: Vec3, t: number): void {
         const mesh = this.mesh!;
         const tile = mesh.geometry.getAttribute('terrainTile');
         const slot = mesh.geometry.getAttribute('terrainSlot');
+        // Each instance's translation is its planet-centred anchor, so rotating
+        // the anchor and its basis by the body's spin rotates the tile about the
+        // planet centre. Vertex heights stay body-fixed, so the surface features
+        // turn rigidly (rendering is inertial). three rotates instance normals
+        // through mat3(instanceMatrix).
+        const q = rotationQuat(this.body!.rotation, t);
+        const quat = this.quat3.set(q.x, q.y, q.z, q.w);
+        this.rotationMatrix.makeRotationFromQuaternion(quat);
+        const e = this.rotationMatrix.elements;
         for (let i = 0; i < leaves.length; i++) {
             const { node, neighbors } = leaves[i];
             const size = 2 ** -node.depth;
@@ -458,7 +471,11 @@ export class GpuTerrain {
             tile.setXYZW(i, node.face, node.ix * size, node.iz * size, size);
             slot.setXYZ(i, x, y, mask);
             const p = terrainAnchor(node, this.body!.radius, planetPos, origin);
-            mesh.setMatrixAt(i, this.translation.makeTranslation(p.x, p.y, p.z));
+            const rx = e[0] * p.x + e[4] * p.y + e[8] * p.z;
+            const ry = e[1] * p.x + e[5] * p.y + e[9] * p.z;
+            const rz = e[2] * p.x + e[6] * p.y + e[10] * p.z;
+            this.translation.makeRotationFromQuaternion(quat).setPosition(rx, ry, rz);
+            mesh.setMatrixAt(i, this.translation);
         }
         tile.needsUpdate = true;
         slot.needsUpdate = true;

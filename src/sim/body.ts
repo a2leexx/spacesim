@@ -1,5 +1,6 @@
 import { add, type Vec3 } from './vec3';
 import { propagate, type Elements } from './kepler';
+import type { Rotation } from './rotation';
 
 export interface Orbit {
     a: number;
@@ -24,7 +25,8 @@ export interface Body {
     radius: number;
     parent: string | null;
     orbit: Orbit | null;
-    spin: number;
+    // Spin about `axis` (body frame) at `omega` rad/s from epoch angle `phase0`.
+    rotation: Rotation;
     atmosphere: Atmosphere | null;
     // Stars: radius and temperature are independent (white dwarfs are hot but
     // tiny, red giants are cool but huge). Temperature drives colour and, via
