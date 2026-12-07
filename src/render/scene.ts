@@ -15,10 +15,9 @@ import { toRotating } from '../sim/rotation';
 import { surfaceHeight } from '../sim/noise';
 
 const _drawingBufferSize = new THREE.Vector2();
-// Blend radial-up → world +Y above this altitude (metres) so space keeps a
-// stable global orientation while the surface uses the local vertical.
-const UP_BLEND_ALT = 2e6;
-const UP_FULL_RADIAL_ALT = 2e5;
+// Time constant (seconds) for smoothly rotating the camera "up" toward its
+// target orientation (radial near the surface, spin axis higher up).
+const UP_SMOOTH_TAU = 1.2;
 // Minimum height the camera keeps above the terrain surface (metres).
 const CAM_CLEAR = 1;
 
@@ -44,6 +43,9 @@ export class SceneManager {
     private compositeCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     private compositeMaterial: THREE.ShaderMaterial;
     private lastFrameMs = 0;
+    // Smoothed camera "up" direction, eased toward upTarget each frame. Seeded on
+    // the first frame so it does not start from a wrong guess.
+    private upCurrent: Vec3 | null = null;
     // State the camera clamp needs (planet-local height field).
     private currentCentral: Game['central'] | null = null;
     private currentPlanetRel: Vec3 | null = null;
@@ -207,27 +209,36 @@ export class SceneManager {
             const now = performance.now();
             const dt = this.lastFrameMs ? Math.min((now - this.lastFrameMs) / 1000, 0.1) : 1 / 60;
             this.lastFrameMs = now;
-            // Camera "up": planet radial normal at the ship, blended toward world
-            // +Y with altitude so deep space keeps a stable global orientation.
+            // Camera "up": radial normal near the surface, the dominant body's
+            // spin axis once past half its radius. The switch is smoothed in time
+            // so it eases over instead of snapping.
             const planetRel = sub(planetPos, origin);
             const radial = len(planetRel) > 1e-6 ? norm(scale(planetRel, -1)) : v3(0, 1, 0);
-            const up = this.blendedUp(radial, alt);
-            this.controls.update(dt, v3(0, 0, 0), up);
+            const target = this.targetUp(game, radial, alt);
+            if (this.upCurrent === null) this.upCurrent = target;
+            else this.smoothUp(target, dt);
+            this.controls.update(dt, v3(0, 0, 0), this.upCurrent!);
             this.renderView(game, origin);
         }
     }
 
-    // Blend radial up (near the surface) toward world +Y (in space). 0 alt =
-    // fully radial, UP_BLEND_ALT = fully +Y.
-    private blendedUp(radial: Vec3, alt: number): Vec3 {
-        if (alt <= UP_FULL_RADIAL_ALT) return radial;
-        if (alt >= UP_BLEND_ALT) return v3(0, 1, 0);
-        const t = (alt - UP_FULL_RADIAL_ALT) / (UP_BLEND_ALT - UP_FULL_RADIAL_ALT);
-        const x = radial.x * (1 - t);
-        const y = radial.y * (1 - t) + 1 * t;
-        const z = radial.z * (1 - t);
+    // Desired camera up: radial below half the body radius, the body spin axis
+    // above it.
+    private targetUp(game: Game, radial: Vec3, alt: number): Vec3 {
+        if (alt > game.central.radius * 0.5) return norm(game.central.rotation.axis);
+        return radial;
+    }
+
+    // Rotate upCurrent toward `target` with an exponential time constant, so the
+    // "up" eases over smoothly rather than switching abruptly.
+    private smoothUp(target: Vec3, dt: number): void {
+        const cur = this.upCurrent!;
+        const a = 1 - Math.exp(-dt / UP_SMOOTH_TAU);
+        const x = cur.x + (target.x - cur.x) * a;
+        const y = cur.y + (target.y - cur.y) * a;
+        const z = cur.z + (target.z - cur.z) * a;
         const l = Math.hypot(x, y, z) || 1;
-        return v3(x / l, y / l, z / l);
+        this.upCurrent = v3(x / l, y / l, z / l);
     }
 
     // Opaque scene → colour+depth target, composite its colour to the screen,
