@@ -1,6 +1,5 @@
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { sub, norm, len, v3, type Vec3 } from '../sim/vec3';
+import { sub, norm, len, v3, scale, type Vec3 } from '../sim/vec3';
 import { bodyPosition } from '../sim/world';
 import type { Game } from '../game';
 import { PlanetView } from './planetView';
@@ -11,15 +10,20 @@ import { BodiesView } from './bodiesView';
 import { AtmosphereView, systemStar, starFade } from './atmosphereView';
 import { CentralPlanetSurface } from './centralPlanetSurface';
 import { RapierDebugView } from './rapierDebugView';
+import { OrbitCameraController } from './orbitCamera';
 
 const _drawingBufferSize = new THREE.Vector2();
+// Blend radial-up → world +Y above this altitude (metres) so space keeps a
+// stable global orientation while the surface uses the local vertical.
+const UP_BLEND_ALT = 2e6;
+const UP_FULL_RADIAL_ALT = 2e5;
 
 export class SceneManager {
     private renderer: THREE.WebGLRenderer;
     private scene: THREE.Scene;
     private starScene: THREE.Scene;
     private camera: THREE.PerspectiveCamera;
-    private controls: OrbitControls;
+    private controls: OrbitCameraController;
     private sun: THREE.DirectionalLight;
     private planetView: PlanetView;
     private shipView: ShipView;
@@ -35,6 +39,7 @@ export class SceneManager {
     private compositeScene = new THREE.Scene();
     private compositeCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     private compositeMaterial: THREE.ShaderMaterial;
+    private lastFrameMs = 0;
 
     constructor(container: HTMLElement) {
         this.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
@@ -53,12 +58,10 @@ export class SceneManager {
         );
         this.camera.position.set(30, 20, 30);
 
-        this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-        this.controls.target.set(0, 0, 0); // ship sits at the floating origin
-        this.controls.enableDamping = true;
-        this.controls.dampingFactor = 0.08;
+        this.controls = new OrbitCameraController(this.camera, this.renderer.domElement);
         this.controls.minDistance = 5;
         this.controls.maxDistance = 1e9;
+        this.controls.setDistance(40);
 
         this.scene.add(new THREE.AmbientLight(0xffffff, 0.1));
         this.sun = new THREE.DirectionalLight(0xffffff, 1.5);
@@ -167,9 +170,30 @@ export class SceneManager {
         const flightActive = game.view !== 'map';
         this.controls.enabled = flightActive;
         if (flightActive) {
-            this.controls.update();
+            const now = performance.now();
+            const dt = this.lastFrameMs ? Math.min((now - this.lastFrameMs) / 1000, 0.1) : 1 / 60;
+            this.lastFrameMs = now;
+            // Camera "up": planet radial normal at the ship, blended toward world
+            // +Y with altitude so deep space keeps a stable global orientation.
+            const planetRel = sub(planetPos, origin);
+            const radial = len(planetRel) > 1e-6 ? norm(scale(planetRel, -1)) : v3(0, 1, 0);
+            const up = this.blendedUp(radial, alt);
+            this.controls.update(dt, v3(0, 0, 0), up);
             this.renderView(game, origin);
         }
+    }
+
+    // Blend radial up (near the surface) toward world +Y (in space). 0 alt =
+    // fully radial, UP_BLEND_ALT = fully +Y.
+    private blendedUp(radial: Vec3, alt: number): Vec3 {
+        if (alt <= UP_FULL_RADIAL_ALT) return radial;
+        if (alt >= UP_BLEND_ALT) return v3(0, 1, 0);
+        const t = (alt - UP_FULL_RADIAL_ALT) / (UP_BLEND_ALT - UP_FULL_RADIAL_ALT);
+        const x = radial.x * (1 - t);
+        const y = radial.y * (1 - t) + 1 * t;
+        const z = radial.z * (1 - t);
+        const l = Math.hypot(x, y, z) || 1;
+        return v3(x / l, y / l, z / l);
     }
 
     // Opaque scene → colour+depth target, composite its colour to the screen,
