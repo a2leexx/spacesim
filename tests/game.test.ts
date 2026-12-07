@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { v3, len, sub, add, norm, dot } from '../src/sim/vec3';
+import { v3, len, sub, add, norm, dot, cross } from '../src/sim/vec3';
 import { mapKeys } from '../src/ui/input';
 import { quatRotate } from '../src/sim/ship';
 import { computeHud } from '../src/ui/hud';
@@ -10,6 +10,7 @@ import { createM1World } from '../src/content/world';
 import { bodyPosition, bodyVelocity } from '../src/sim/world';
 import { dragAccel } from '../src/sim/atmosphere';
 import { orbitSasTarget, type OrbitSasMode } from '../src/sim/sas';
+import { omegaVec } from '../src/sim/rotation';
 
 const MU = 3.986e12;
 const R = 6.371e5;
@@ -65,12 +66,18 @@ describe('Game', () => {
         g.ship.v = add(pv, v3(0, Math.sqrt(MU / r), 0));
     };
 
-    it('spawns co-moving with the planet on the pad', () => {
+    it('spawns co-moving with the spinning surface on the pad', () => {
         const g = new Game(createM1World());
         expect(g.ship.r.y).toBeCloseTo(R + SHIP_HALF_HEIGHT, 0);
-        // co-moving: ship velocity equals the planet's orbital velocity
+        // co-moving: relative to the planet the ship only carries the surface
+        // spin ω×r (the pad sits on the rotation equator), no extra drift.
         const pv = bodyVelocity(g.fullWorld, '1a', 0);
-        expect(len(sub(g.ship.v, pv))).toBeLessThan(1);
+        const planet = g.fullWorld.byId.get('1a')!;
+        const w = omegaVec(planet.rotation);
+        const rLocal = sub(g.ship.r, bodyPosition(g.fullWorld, '1a', 0));
+        const spin = cross(w, rLocal);
+        const drift = sub(sub(g.ship.v, pv), spin);
+        expect(len(drift)).toBeLessThan(1e-3);
         expect(g.warp).toBe(1);
         expect(g.view).toBe('flight');
     });
