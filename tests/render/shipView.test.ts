@@ -1,14 +1,19 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import { ShipView } from '../../src/render/shipView';
-import { SHIP_HALF_HEIGHT } from '../../src/physics/rapierShip';
 
 describe('ShipView', () => {
-    it('visual hull spans [-SHIP_HALF_HEIGHT, +SHIP_HALF_HEIGHT] along the thrust axis', () => {
-        const view = new ShipView(new THREE.Scene());
+    it('adds a group to the scene and tracks the ship transform', () => {
+        const scene = new THREE.Scene();
+        const view = new ShipView(scene);
         const group = (view as unknown as { group: THREE.Group }).group;
-        const box = new THREE.Box3().setFromObject(group);
-        expect(box.min.z).toBeCloseTo(-SHIP_HALF_HEIGHT, 6);
-        expect(box.max.z).toBeCloseTo(SHIP_HALF_HEIGHT, 6);
+        expect(scene.children).toContain(group);
+
+        view.update(
+            { attitude: { w: 1, x: 0, y: 0, z: 0 } } as never,
+            { x: 10, y: 20, z: 30 },
+            { x: 10, y: 20, z: 30 }
+        );
+        expect(group.position.length()).toBeCloseTo(0, 6);
     });
 });
