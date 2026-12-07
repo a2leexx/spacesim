@@ -1,6 +1,5 @@
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { sub, norm, len, v3, type Vec3 } from '../sim/vec3';
+import { sub, norm, len, v3, scale, type Vec3 } from '../sim/vec3';
 import { bodyPosition } from '../sim/world';
 import type { Game } from '../game';
 import { PlanetView } from './planetView';
@@ -11,15 +10,23 @@ import { BodiesView } from './bodiesView';
 import { AtmosphereView, systemStar, starFade } from './atmosphereView';
 import { CentralPlanetSurface } from './centralPlanetSurface';
 import { RapierDebugView } from './rapierDebugView';
+import { OrbitCameraController } from './orbitCamera';
+import { toRotating } from '../sim/rotation';
+import { surfaceHeight } from '../sim/noise';
 
 const _drawingBufferSize = new THREE.Vector2();
+// Time constant (seconds) for smoothly rotating the camera "up" toward its
+// target orientation (radial near the surface, spin axis higher up).
+const UP_SMOOTH_TAU = 1.2;
+// Minimum height the camera keeps above the terrain surface (metres).
+const CAM_CLEAR = 1;
 
 export class SceneManager {
     private renderer: THREE.WebGLRenderer;
     private scene: THREE.Scene;
     private starScene: THREE.Scene;
     private camera: THREE.PerspectiveCamera;
-    private controls: OrbitControls;
+    private controls: OrbitCameraController;
     private sun: THREE.DirectionalLight;
     private planetView: PlanetView;
     private shipView: ShipView;
@@ -35,6 +42,14 @@ export class SceneManager {
     private compositeScene = new THREE.Scene();
     private compositeCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     private compositeMaterial: THREE.ShaderMaterial;
+    private lastFrameMs = 0;
+    // Smoothed camera "up" direction, eased toward upTarget each frame. Seeded on
+    // the first frame so it does not start from a wrong guess.
+    private upCurrent: Vec3 | null = null;
+    // State the camera clamp needs (planet-local height field).
+    private currentCentral: Game['central'] | null = null;
+    private currentPlanetRel: Vec3 | null = null;
+    private currentTime = 0;
 
     constructor(container: HTMLElement) {
         this.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
@@ -53,12 +68,31 @@ export class SceneManager {
         );
         this.camera.position.set(30, 20, 30);
 
-        this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-        this.controls.target.set(0, 0, 0); // ship sits at the floating origin
-        this.controls.enableDamping = true;
-        this.controls.dampingFactor = 0.08;
+        this.controls = new OrbitCameraController(this.camera, this.renderer.domElement);
         this.controls.minDistance = 5;
-        this.controls.maxDistance = 1e9;
+        this.controls.maxDistance = 5000; // 5 km orbit radius cap
+        this.controls.setDistance(40);
+        // Keep the camera at least CAM_CLEAR above the terrain: if the orbit
+        // places it below the surface, lift it along the radial direction. Uses
+        // the same surfaceHeight field the terrain is built from.
+        this.controls.clampPosition = (pos) => {
+            const body = this.currentCentral;
+            if (!body || !this.currentPlanetRel) return pos;
+            const rel = { x: pos.x - this.currentPlanetRel.x, y: pos.y - this.currentPlanetRel.y, z: pos.z - this.currentPlanetRel.z };
+            const r = len(rel);
+            if (r < 1e-6) return pos;
+            const dir = scale(rel, 1 / r);
+            const bodyDir = toRotating(dir, v3(0, 0, 0), body.rotation, this.currentTime).r;
+            const h = surfaceHeight(body, scale(bodyDir, body.radius));
+            const minR = body.radius + h + CAM_CLEAR;
+            if (r >= minR) return pos;
+            const lifted = scale(dir, minR);
+            return new THREE.Vector3(
+                lifted.x + this.currentPlanetRel.x,
+                lifted.y + this.currentPlanetRel.y,
+                lifted.z + this.currentPlanetRel.z
+            );
+        };
 
         this.scene.add(new THREE.AmbientLight(0xffffff, 0.1));
         this.sun = new THREE.DirectionalLight(0xffffff, 1.5);
@@ -154,6 +188,11 @@ export class SceneManager {
         const alt = len(sub(shipWorld, planetPos)) - game.central.radius;
         this.skybox.update(starFade(game.central.atmosphere, alt));
 
+        // Camera clamp needs the planet-local height field for this frame.
+        this.currentCentral = game.central;
+        this.currentPlanetRel = sub(planetPos, origin);
+        this.currentTime = game.time;
+
         // DirectionalLight shines position → target, so position must lie on the
         // star's side of the ship, otherwise the lit hemisphere faces away from it.
         const toStar = norm(sub(starPos, shipWorld));
@@ -167,9 +206,39 @@ export class SceneManager {
         const flightActive = game.view !== 'map';
         this.controls.enabled = flightActive;
         if (flightActive) {
-            this.controls.update();
+            const now = performance.now();
+            const dt = this.lastFrameMs ? Math.min((now - this.lastFrameMs) / 1000, 0.1) : 1 / 60;
+            this.lastFrameMs = now;
+            // Camera "up": radial normal near the surface, the dominant body's
+            // spin axis once past half its radius. The switch is smoothed in time
+            // so it eases over instead of snapping.
+            const planetRel = sub(planetPos, origin);
+            const radial = len(planetRel) > 1e-6 ? norm(scale(planetRel, -1)) : v3(0, 1, 0);
+            const target = this.targetUp(game, radial, alt);
+            if (this.upCurrent === null) this.upCurrent = target;
+            else this.smoothUp(target, dt);
+            this.controls.update(dt, v3(0, 0, 0), this.upCurrent!);
             this.renderView(game, origin);
         }
+    }
+
+    // Desired camera up: radial below half the body radius, the body spin axis
+    // above it.
+    private targetUp(game: Game, radial: Vec3, alt: number): Vec3 {
+        if (alt > game.central.radius * 0.5) return norm(game.central.rotation.axis);
+        return radial;
+    }
+
+    // Rotate upCurrent toward `target` with an exponential time constant, so the
+    // "up" eases over smoothly rather than switching abruptly.
+    private smoothUp(target: Vec3, dt: number): void {
+        const cur = this.upCurrent!;
+        const a = 1 - Math.exp(-dt / UP_SMOOTH_TAU);
+        const x = cur.x + (target.x - cur.x) * a;
+        const y = cur.y + (target.y - cur.y) * a;
+        const z = cur.z + (target.z - cur.z) * a;
+        const l = Math.hypot(x, y, z) || 1;
+        this.upCurrent = v3(x / l, y / l, z / l);
     }
 
     // Opaque scene → colour+depth target, composite its colour to the screen,
