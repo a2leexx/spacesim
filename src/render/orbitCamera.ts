@@ -154,9 +154,11 @@ export class OrbitCameraController {
         const dy = e.clientY - this.lastY;
         this.lastX = e.clientX;
         this.lastY = e.clientY;
-        // Turn drag velocity into angular velocity (per second).
+        // Turn drag velocity into angular velocity (per second). Vertical drag is
+        // inverted to match OrbitControls: dragging down raises the camera (phi
+        // decreases), so the view pivots opposite to the pointer.
         this.velTheta += dx * this.rotateSpeed * 10;
-        this.velPhi += dy * this.rotateSpeed * 10;
+        this.velPhi -= dy * this.rotateSpeed * 10;
     };
 
     private onPointerUp = (e: PointerEvent): void => {
