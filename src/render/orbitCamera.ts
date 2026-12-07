@@ -76,6 +76,9 @@ export class OrbitCameraController {
     private lastY = 0;
     private pointers = new Map<number, { x: number; y: number }>();
     private pinchDist = 0;
+    // Accumulated pinch zoom as a log-scale factor on radius, consumed once per
+    // update. Kept separate from the wheel's rate so a pinch responds directly.
+    private pinchZoom = 0;
 
     // Optional post-step hook: given the computed camera position (local frame),
     // return a corrected one. Used to lift the camera above terrain. Identity by
@@ -104,9 +107,14 @@ export class OrbitCameraController {
         // Integrate the current velocities, then damp them.
         this.state.theta += this.velTheta * step;
         this.state.phi = clampPhi(this.state.phi + this.velPhi * step);
+        const pinch = Math.exp(this.pinchZoom);
+        this.pinchZoom = 0;
         this.state.radius = Math.min(
             this.maxDistance,
-            Math.max(this.minDistance, this.state.radius * Math.exp(this.velZoom * step))
+            Math.max(
+                this.minDistance,
+                this.state.radius * pinch * Math.exp(this.velZoom * step)
+            )
         );
         this.velTheta = damp(this.velTheta, this.damping, step);
         this.velPhi = damp(this.velPhi, this.damping, step);
@@ -136,7 +144,11 @@ export class OrbitCameraController {
             this.dragging = true;
             this.lastX = e.clientX;
             this.lastY = e.clientY;
-            this.dom.setPointerCapture?.(e.pointerId);
+            try {
+                this.dom.setPointerCapture?.(e.pointerId);
+            } catch {
+                // ignore capture failures (synthetic/edge pointers)
+            }
         } else if (this.pointers.size === 2) {
             this.dragging = false;
             this.pinchDist = this.pointerDistance();
@@ -150,7 +162,9 @@ export class OrbitCameraController {
         if (this.pointers.size === 2) {
             const d = this.pointerDistance();
             if (this.pinchDist > 0 && d > 0) {
-                this.velZoom += (this.pinchDist - d) * this.zoomSpeed * 0.01;
+                // Spreading fingers apart (d grows) zooms out (radius grows): use
+                // the log ratio so it is scale-independent.
+                this.pinchZoom += Math.log(d / this.pinchDist);
             }
             this.pinchDist = d;
             return;
@@ -171,7 +185,11 @@ export class OrbitCameraController {
         this.pointers.delete(e.pointerId);
         if (this.pointers.size < 2) this.pinchDist = 0;
         if (this.pointers.size === 0) this.dragging = false;
-        this.dom.releasePointerCapture?.(e.pointerId);
+        try {
+            this.dom.releasePointerCapture?.(e.pointerId);
+        } catch {
+            // Pointer not captured (synthetic/edge case): ignore.
+        }
     };
 
     private onWheel = (e: WheelEvent): void => {

@@ -15,6 +15,9 @@
             #view {
                 position: fixed;
                 inset: 0;
+                /* The canvas owns its gestures (orbit/pinch); stop the browser from
+                   stealing pinch-zoom or panning the page. */
+                touch-action: none;
             }
             #hud {
                 position: fixed;
