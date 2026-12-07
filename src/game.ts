@@ -1,4 +1,4 @@
-import { v3, add, sub, len, type Vec3 } from './sim/vec3';
+import { v3, add, sub, len, scale, cross, type Vec3 } from './sim/vec3';
 import { createWorld, bodyPosition, bodyVelocity, dominantBody, type World } from './sim/world';
 import { accelerationAt } from './sim/gravity';
 import { dragAccel } from './sim/atmosphere';
@@ -15,6 +15,7 @@ import { sasTorque, RCS_TORQUE, SHIP_INERTIA } from './sim/rcs';
 import { orbitSasTarget, type OrbitSasMode } from './sim/sas';
 import type { Body } from './sim/body';
 import { RapierShip, SHIP_HALF_HEIGHT } from './physics/rapierShip';
+import { toRotating, toInertial, omegaVec } from './sim/rotation';
 import { defaultCommand, type Command } from './ui/input';
 import { computeHud, type HudValues } from './ui/hud';
 import type { SceneManager } from './render/scene';
@@ -65,9 +66,12 @@ export class Game {
         const planetPos = bodyPosition(world, this.central.id, 0);
         const planetVel = bodyVelocity(world, this.central.id, 0);
         const localR = v3(0, this.central.radius + SHIP_HALF_HEIGHT, 0);
+        // At rest on the spinning surface: local (co-rotating) velocity is zero,
+        // inertial velocity already carries the surface motion ω×r.
+        const restWorld = toInertial(localR, v3(0, 0, 0), this.central.rotation, 0);
         this.ship = {
-            r: add(planetPos, localR),
-            v: planetVel,
+            r: add(planetPos, restWorld.r),
+            v: add(planetVel, restWorld.v),
             attitude: quatFromAxisAngle(v3(1, 0, 0), -Math.PI / 2), // thrust (+Z) up (+Y)
             omega: v3(0, 0, 0),
             throttle: 0,
@@ -148,10 +152,16 @@ export class Game {
         if (useRapier) {
             if (!this.rapierActive || this.rapierCentralId !== dom.id) {
                 this.dynWorld = this.makeDynWorld(dom);
-                const lr = sub(this.ship.r, planetPos);
-                const lv = sub(this.ship.v, planetVel);
-                this.rapier.seed({ ...this.ship, r: lr, v: lv });
-                this.rapier.buildGround(dom, lr);
+                // Enter the planet's co-rotating frame: local position is the body
+                // frame, local velocity is relative to the spinning surface.
+                const local = toRotating(
+                    sub(this.ship.r, planetPos),
+                    sub(this.ship.v, planetVel),
+                    dom.rotation,
+                    this.time
+                );
+                this.rapier.seed({ ...this.ship, r: local.r, v: local.v });
+                this.rapier.buildGround(dom, local.r);
                 this.rapierActive = true;
                 this.rapierCentralId = dom.id;
             }
@@ -162,15 +172,24 @@ export class Game {
             const localAlt = len(cur.r) - dom.radius;
             const g = accelerationAt(this.dynWorld, cur.r, this.time);
             const drag = dragAccel(dom.atmosphere, localAlt, cur.v, this.ship.dragCoef);
-            const accelWorld = add(g, drag);
+            // Fictitious forces in the planet's co-rotating frame: Coriolis
+            // (−2ω×v_rel) and centrifugal (−ω×(ω×r)). Without these the frame
+            // conversion alone would make the surface slide out from under a
+            // resting ship. Thrust and gravity are applied as before.
+            const w = omegaVec(dom.rotation);
+            const coriolis = scale(cross(w, cur.v), -2);
+            const centrifugal = scale(cross(w, cross(w, cur.r)), -1);
+            const accelWorld = add(add(add(g, drag), coriolis), centrifugal);
             const thrustAccel = this.ship.throttle * this.ship.thrustAccel;
             this.rapier.step(dtReal, accelWorld, thrustAccel, torqueBody);
             const st = this.rapier.state();
             this.time += dtReal;
             const ppNew = bodyPosition(this.fullWorld, dom.id, this.time);
             const pvNew = bodyVelocity(this.fullWorld, dom.id, this.time);
-            this.ship.r = add(ppNew, st.r);
-            this.ship.v = add(pvNew, st.v);
+            // Leave the co-rotating frame at the new epoch: add the body spin back.
+            const world = toInertial(st.r, st.v, dom.rotation, this.time);
+            this.ship.r = add(ppNew, world.r);
+            this.ship.v = add(pvNew, world.v);
             this.ship.attitude = st.attitude;
             this.ship.omega = st.omega;
         } else {

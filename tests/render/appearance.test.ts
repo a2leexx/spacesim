@@ -6,6 +6,7 @@ import {
     SUN_TEMPERATURE,
 } from '../../src/render/appearance';
 import type { Body } from '../../src/sim/body';
+import { v3 } from '../../src/sim/vec3';
 
 const mk = (
     kind: Body['kind'],
@@ -18,7 +19,7 @@ const mk = (
     radius: 1,
     parent: null,
     orbit: null,
-    spin: 0,
+    rotation: { axis: v3(0, 1, 0), omega: 7.272e-5, phase0: 0 },
     atmosphere: null,
     appearance,
 });

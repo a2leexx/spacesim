@@ -19,7 +19,7 @@ function oneBodyWorld() {
         radius: R,
         parent: null,
         orbit: null,
-        spin: 0,
+        rotation: { axis: v3(0, 1, 0), omega: 7.272e-5, phase0: 0 },
         atmosphere: null,
         position: v3(0, 0, 0),
     };

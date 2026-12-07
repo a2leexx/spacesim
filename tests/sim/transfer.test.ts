@@ -22,7 +22,7 @@ const star: Body = {
     radius: 6.96e7,
     parent: null,
     orbit: null,
-    spin: 0,
+    rotation: { axis: v3(0, 1, 0), omega: 7.272e-5, phase0: 0 },
     atmosphere: null,
     position: v3(0, 0, 0),
 };
@@ -34,7 +34,7 @@ const planet1a: Body = {
     radius: 6.371e5,
     parent: 'star1',
     orbit: { a: R1, e: 0, i: 0, phase0: 0 },
-    spin: 0,
+    rotation: { axis: v3(0, 1, 0), omega: 7.272e-5, phase0: 0 },
     atmosphere: null,
 };
 function planet1b(a: number, phase0: number): Body {
@@ -46,7 +46,7 @@ function planet1b(a: number, phase0: number): Body {
         radius: 5.7e5,
         parent: 'star1',
         orbit: { a, e: 0, i: 0, phase0 },
-        spin: 0,
+        rotation: { axis: v3(0, 1, 0), omega: 7.272e-5, phase0: 0 },
         atmosphere: null,
     };
 }

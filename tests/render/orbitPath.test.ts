@@ -56,7 +56,7 @@ describe('bodyOrbitPath', () => {
             radius: 1e6,
             parent: 's',
             orbit: { a: 1e10, e: 0.2, i: 0.1, phase0: 0.5 },
-            spin: 0,
+            rotation: { axis: v3(0, 1, 0), omega: 7.272e-5, phase0: 0 },
             atmosphere: null,
         };
         const pts = bodyOrbitPath(body, MU, 128);
@@ -69,7 +69,7 @@ describe('bodyOrbitPath', () => {
                 radius: 1e8,
                 parent: null,
                 orbit: null,
-                spin: 0,
+                rotation: { axis: v3(0, 1, 0), omega: 7.272e-5, phase0: 0 },
                 atmosphere: null,
                 position: v3(0, 0, 0),
             },
@@ -90,7 +90,7 @@ describe('bodyOrbitPath', () => {
             radius: 1e8,
             parent: null,
             orbit: null,
-            spin: 0,
+            rotation: { axis: v3(0, 1, 0), omega: 7.272e-5, phase0: 0 },
             atmosphere: null,
         };
         expect(bodyOrbitPath(body, MU, 32)).toEqual([]);
@@ -106,7 +106,7 @@ describe('pickBody', () => {
         radius: 1,
         parent: null,
         orbit: null,
-        spin: 0,
+        rotation: { axis: v3(0, 1, 0), omega: 7.272e-5, phase0: 0 },
         atmosphere: null,
     });
     it('picks nearest within threshold', () => {
