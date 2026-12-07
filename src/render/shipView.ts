@@ -61,8 +61,11 @@ export class ShipView {
 
     private loadModel(): void {
         const loader = new GLTFLoader();
+        // BASE_URL is set from vite `base`, so this resolves under the GitHub
+        // Pages sub-path (e.g. /spacesim/assets/ship.glb) as well as at root.
+        const url = `${import.meta.env.BASE_URL}assets/ship.glb`;
         loader.load(
-            '/assets/ship.glb',
+            url,
             (gltf) => {
                 const model = gltf.scene;
                 // Sit the nose along +Z: Blender up (+Y in glTF) → +Z.
