@@ -14,13 +14,49 @@ const MODEL_YAW = 0;
 
 export class ShipView {
     private group: THREE.Group;
+    private flame: THREE.Sprite | null = null;
 
     constructor(private scene: THREE.Scene) {
         this.group = new THREE.Group();
         this.scene.add(this.group);
         // Only fetch the model where a real URL/DOM exists (browser). Under node
         // (tests) this is skipped; update() still tracks the group transform.
-        if (typeof window !== 'undefined') this.loadModel();
+        if (typeof window !== 'undefined') {
+            this.loadModel();
+            this.flame = this.makeFlame();
+            this.group.add(this.flame);
+        }
+    }
+
+    // Soft blue exhaust glow as a billboard sprite at the nozzle, its size and
+    // opacity driven by throttle. Cheap and reads as "engine firing".
+    private makeFlame(): THREE.Sprite {
+        const size = 128;
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = size;
+        const ctx = canvas.getContext('2d')!;
+        const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+        g.addColorStop(0.0, 'rgba(220,245,255,1)');
+        g.addColorStop(0.25, 'rgba(90,180,255,0.9)');
+        g.addColorStop(0.6, 'rgba(40,90,220,0.35)');
+        g.addColorStop(1.0, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, size, size);
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        const mat = new THREE.SpriteMaterial({
+            map: tex,
+            blending: THREE.AdditiveBlending,
+            transparent: true,
+            depthWrite: false,
+            depthTest: true,
+        });
+        const sprite = new THREE.Sprite(mat);
+        // Nozzle sits at the -Z (rear) end of the 8 m hull.
+        sprite.position.set(0, 0, -4.4);
+        sprite.scale.setScalar(0.001);
+        sprite.visible = false;
+        return sprite;
     }
 
     private loadModel(): void {
@@ -76,5 +112,15 @@ export class ShipView {
         this.group.position.set(local.x, local.y, local.z);
         const q = ship.attitude;
         this.group.quaternion.set(q.x, q.y, q.z, q.w);
+
+        if (this.flame) {
+            const t = Math.max(0, Math.min(1, ship.throttle));
+            this.flame.visible = t > 0.02;
+            // Grow and brighten with throttle; a slight flicker keeps it alive.
+            const flicker = 0.9 + Math.random() * 0.2;
+            const s = (0.6 + t * 2.2) * flicker;
+            this.flame.scale.setScalar(s);
+            (this.flame.material as THREE.SpriteMaterial).opacity = 0.35 + t * 0.65;
+        }
     }
 }
