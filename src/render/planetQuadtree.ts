@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import { sub, scale, len, type Vec3 } from '../sim/vec3';
+import { toRotating } from '../sim/rotation';
 import {
     nodeDir,
     nodeSize,
@@ -132,7 +133,16 @@ export class PlanetQuadtree {
         this.gpu.setVisible(true);
         const material = this.surfaces.material(body, 'gpuTerrain');
         this.surfaces.update();
-        const { leaves, changed } = this.state.update(sub(game.ship.r, planetPos), body.radius);
+        // The quadtree selects detail by ship position in the body frame; convert
+        // the inertial ship offset into the co-rotating (body) frame, matching the
+        // body-fixed leaf directions and the rendered surface.
+        const bodyLocal = toRotating(
+            sub(game.ship.r, planetPos),
+            { x: 0, y: 0, z: 0 },
+            body.rotation,
+            game.time
+        ).r;
+        const { leaves, changed } = this.state.update(bodyLocal, body.radius);
         if (changed) {
             const index = indexLeaves(leaves);
             this.gpuLeaves = leaves.map((node) => ({
