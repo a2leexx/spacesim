@@ -460,6 +460,10 @@ export class GpuTerrain {
         const quat = this.quat3.set(q.x, q.y, q.z, q.w);
         this.rotationMatrix.makeRotationFromQuaternion(quat);
         const e = this.rotationMatrix.elements;
+        // Rotate only the per-tile offset from the planet centre; the centre
+        // itself (planetPos − origin) must stay put. Rotating the whole anchor
+        // would swing the entire globe around the origin.
+        const center = sub(planetPos, origin);
         for (let i = 0; i < leaves.length; i++) {
             const { node, neighbors } = leaves[i];
             const size = 2 ** -node.depth;
@@ -470,10 +474,10 @@ export class GpuTerrain {
             );
             tile.setXYZW(i, node.face, node.ix * size, node.iz * size, size);
             slot.setXYZ(i, x, y, mask);
-            const p = terrainAnchor(node, this.body!.radius, planetPos, origin);
-            const rx = e[0] * p.x + e[4] * p.y + e[8] * p.z;
-            const ry = e[1] * p.x + e[5] * p.y + e[9] * p.z;
-            const rz = e[2] * p.x + e[6] * p.y + e[10] * p.z;
+            const off = scale(nodeDir(node), this.body!.radius);
+            const rx = e[0] * off.x + e[4] * off.y + e[8] * off.z + center.x;
+            const ry = e[1] * off.x + e[5] * off.y + e[9] * off.z + center.y;
+            const rz = e[2] * off.x + e[6] * off.y + e[10] * off.z + center.z;
             this.translation.makeRotationFromQuaternion(quat).setPosition(rx, ry, rz);
             mesh.setMatrixAt(i, this.translation);
         }
