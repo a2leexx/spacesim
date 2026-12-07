@@ -11,12 +11,16 @@ import { AtmosphereView, systemStar, starFade } from './atmosphereView';
 import { CentralPlanetSurface } from './centralPlanetSurface';
 import { RapierDebugView } from './rapierDebugView';
 import { OrbitCameraController } from './orbitCamera';
+import { toRotating } from '../sim/rotation';
+import { surfaceHeight } from '../sim/noise';
 
 const _drawingBufferSize = new THREE.Vector2();
 // Blend radial-up → world +Y above this altitude (metres) so space keeps a
 // stable global orientation while the surface uses the local vertical.
 const UP_BLEND_ALT = 2e6;
 const UP_FULL_RADIAL_ALT = 2e5;
+// Minimum height the camera keeps above the terrain surface (metres).
+const CAM_CLEAR = 1;
 
 export class SceneManager {
     private renderer: THREE.WebGLRenderer;
@@ -40,6 +44,10 @@ export class SceneManager {
     private compositeCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     private compositeMaterial: THREE.ShaderMaterial;
     private lastFrameMs = 0;
+    // State the camera clamp needs (planet-local height field).
+    private currentCentral: Game['central'] | null = null;
+    private currentPlanetRel: Vec3 | null = null;
+    private currentTime = 0;
 
     constructor(container: HTMLElement) {
         this.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
@@ -60,8 +68,29 @@ export class SceneManager {
 
         this.controls = new OrbitCameraController(this.camera, this.renderer.domElement);
         this.controls.minDistance = 5;
-        this.controls.maxDistance = 1e9;
+        this.controls.maxDistance = 5000; // 5 km orbit radius cap
         this.controls.setDistance(40);
+        // Keep the camera at least CAM_CLEAR above the terrain: if the orbit
+        // places it below the surface, lift it along the radial direction. Uses
+        // the same surfaceHeight field the terrain is built from.
+        this.controls.clampPosition = (pos) => {
+            const body = this.currentCentral;
+            if (!body || !this.currentPlanetRel) return pos;
+            const rel = { x: pos.x - this.currentPlanetRel.x, y: pos.y - this.currentPlanetRel.y, z: pos.z - this.currentPlanetRel.z };
+            const r = len(rel);
+            if (r < 1e-6) return pos;
+            const dir = scale(rel, 1 / r);
+            const bodyDir = toRotating(dir, v3(0, 0, 0), body.rotation, this.currentTime).r;
+            const h = surfaceHeight(body, scale(bodyDir, body.radius));
+            const minR = body.radius + h + CAM_CLEAR;
+            if (r >= minR) return pos;
+            const lifted = scale(dir, minR);
+            return new THREE.Vector3(
+                lifted.x + this.currentPlanetRel.x,
+                lifted.y + this.currentPlanetRel.y,
+                lifted.z + this.currentPlanetRel.z
+            );
+        };
 
         this.scene.add(new THREE.AmbientLight(0xffffff, 0.1));
         this.sun = new THREE.DirectionalLight(0xffffff, 1.5);
@@ -156,6 +185,11 @@ export class SceneManager {
 
         const alt = len(sub(shipWorld, planetPos)) - game.central.radius;
         this.skybox.update(starFade(game.central.atmosphere, alt));
+
+        // Camera clamp needs the planet-local height field for this frame.
+        this.currentCentral = game.central;
+        this.currentPlanetRel = sub(planetPos, origin);
+        this.currentTime = game.time;
 
         // DirectionalLight shines position → target, so position must lie on the
         // star's side of the ship, otherwise the lit hemisphere faces away from it.

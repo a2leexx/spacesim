@@ -77,6 +77,11 @@ export class OrbitCameraController {
     private pointers = new Map<number, { x: number; y: number }>();
     private pinchDist = 0;
 
+    // Optional post-step hook: given the computed camera position (local frame),
+    // return a corrected one. Used to lift the camera above terrain. Identity by
+    // default.
+    clampPosition: (pos: THREE.Vector3) => THREE.Vector3 = (pos) => pos;
+
     constructor(
         private camera: THREE.PerspectiveCamera,
         private dom: HTMLElement
@@ -109,7 +114,8 @@ export class OrbitCameraController {
 
         const targetV = new THREE.Vector3(target.x, target.y, target.z);
         const offset = sphericalToCartesian(this.state, basis);
-        this.camera.position.copy(targetV).add(offset);
+        const pos = this.clampPosition(new THREE.Vector3().copy(targetV).add(offset));
+        this.camera.position.copy(pos);
         this.camera.up.copy(basis.up);
         this.camera.lookAt(targetV);
     }
