@@ -5,6 +5,7 @@ import { sub, norm, type Vec3 } from '../sim/vec3';
 import { elementsFromState } from '../sim/kepler';
 import { bodyOrbitPath, orbitPath, pickBody } from '../render/orbitPath';
 import { bodyColor } from '../render/appearance';
+import { rotationQuat } from '../sim/rotation';
 import { systemStar } from '../render/atmosphereView';
 import type { Game } from '../game';
 import type { Body } from '../sim/body';
@@ -206,6 +207,8 @@ export class Map3DView {
             v.marker.scale.setScalar(markerScale);
             this.setVec(v.marker, p);
             this.setVec(v.real, p);
+            const q = rotationQuat(b.rotation, game.time);
+            v.real.quaternion.set(q.x, q.y, q.z, q.w);
             this.setVec(v.label, p);
             v.label.scale.set(markerScale * 8, markerScale * 2, 1);
             v.label.position.set(p.x, p.y + markerScale * 2.5, p.z);
