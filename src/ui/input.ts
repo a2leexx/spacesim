@@ -71,6 +71,11 @@ export class Input {
         else if (action === 'reset') this.command.resetRef = true;
     }
 
+    // Select a concrete SAS mode from the touch menu (same effect as G/H/N/B/R/F).
+    setSasMode(mode: OrbitSasMode): void {
+        this.command.sasMode = mode;
+    }
+
     attach(target: Window = window): void {
         target.addEventListener('keydown', this.onKeyDown);
         target.addEventListener('keyup', this.onKeyUp);

@@ -66,7 +66,9 @@
                 background: rgba(20, 30, 45, 0.55);
                 border: 1px solid rgba(120, 160, 210, 0.5);
                 border-radius: 12px;
-                font: 600 16px/1 ui-monospace, monospace;
+                font:
+                    600 16px/1 ui-monospace,
+                    monospace;
                 padding: 0;
                 -webkit-tap-highlight-color: transparent;
             }
@@ -77,7 +79,11 @@
             #touch.active ~ #hud,
             #hud.touch {
                 top: 62px;
-            }            #touch-top {
+            }
+            #hud.sas-open {
+                top: 104px;
+            }
+            #touch-top {
                 position: fixed;
                 top: 10px;
                 left: 50%;
@@ -89,6 +95,27 @@
                 min-width: 52px;
                 height: 40px;
                 padding: 0 10px;
+            }
+            #touch-sas {
+                position: fixed;
+                top: 58px;
+                left: 50%;
+                transform: translateX(-50%);
+                display: none;
+                flex-wrap: nowrap;
+                justify-content: center;
+                gap: 4px;
+                max-width: 98vw;
+            }
+            #touch-sas.open {
+                display: flex;
+            }
+            #touch-sas button {
+                min-width: 0;
+                height: 36px;
+                padding: 0 6px;
+                font-size: 16px;
+                flex: 0 0 auto;
             }
             #stick {
                 position: fixed;

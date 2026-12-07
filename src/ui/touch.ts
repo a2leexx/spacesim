@@ -1,4 +1,17 @@
 import type { Input } from './input';
+import type { OrbitSasMode } from '../sim/sas';
+
+// Concrete SAS modes offered in the touch menu, with short labels. HOLD is the
+// plain on/off toggle (same as the T key); the rest mirror G/H/N/B/R/F.
+const SAS_MODES: { mode: OrbitSasMode | 'hold'; label: string }[] = [
+    { mode: 'hold', label: 'HOLD' },
+    { mode: 'prograde', label: 'PRO' },
+    { mode: 'retrograde', label: 'RETRO' },
+    { mode: 'normal', label: 'NRM' },
+    { mode: 'antinormal', label: 'ANRM' },
+    { mode: 'radial-out', label: 'R+' },
+    { mode: 'radial-in', label: 'R−' },
+];
 
 // Touch overlay for coarse-pointer devices. The camera is already pannable via
 // OrbitControls' own gestures; this adds what gestures cannot: flight axes
@@ -9,6 +22,9 @@ export class TouchControls {
     private stick!: HTMLDivElement;
     private knob!: HTMLDivElement;
     private sasButton!: HTMLButtonElement;
+    private sasMenu!: HTMLDivElement;
+    private sasMenuOpen = false;
+    private sasModeButtons = new Map<OrbitSasMode | 'hold', HTMLButtonElement>();
     private throttleUp = false;
     private throttleDown = false;
     private rollLeft = false;
@@ -36,19 +52,26 @@ export class TouchControls {
         const help = document.getElementById('help');
         if (help) help.style.display = on ? 'none' : '';
         document.getElementById('hud')?.classList.toggle('touch', on);
+        if (!on) this.closeSasMenu();
     }
 
     private build(): void {
         const top = document.createElement('div');
         top.id = 'touch-top';
-        this.sasButton = this.button(top, 'SAS', () => {
-            this.input.press('sas');
-            this.sasButton.classList.toggle('on');
-        });
+        // Tapping SAS opens the mode menu. HOLD is the plain on/off toggle.
+        this.sasButton = this.button(top, 'SAS', () => this.toggleSasMenu());
         this.button(top, '≪', () => this.input.press('warp-'));
         this.button(top, '≫', () => this.input.press('warp+'));
         this.button(top, 'MAP', () => this.input.press('map'));
         this.el.appendChild(top);
+
+        this.sasMenu = document.createElement('div');
+        this.sasMenu.id = 'touch-sas';
+        for (const { mode, label } of SAS_MODES) {
+            const b = this.button(this.sasMenu, label, () => this.chooseSas(mode));
+            this.sasModeButtons.set(mode, b);
+        }
+        this.el.appendChild(this.sasMenu);
 
         // Left stick: pitch (Y) / yaw (X).
         this.stick = document.createElement('div');
@@ -90,6 +113,36 @@ export class TouchControls {
 
     private updateThrottle(): void {
         this.input.setTouchThrottle(this.throttleUp, this.throttleDown);
+    }
+
+    private toggleSasMenu(): void {
+        if (this.sasMenuOpen) this.closeSasMenu();
+        else this.openSasMenu();
+    }
+
+    private openSasMenu(): void {
+        this.sasMenuOpen = true;
+        this.sasMenu.classList.add('open');
+        this.sasButton.classList.add('on');
+        document.getElementById('hud')?.classList.add('sas-open');
+    }
+
+    private closeSasMenu(): void {
+        this.sasMenuOpen = false;
+        this.sasMenu.classList.remove('open');
+        this.sasButton.classList.remove('on');
+        document.getElementById('hud')?.classList.remove('sas-open');
+    }
+
+    private chooseSas(mode: OrbitSasMode | 'hold'): void {
+        if (mode === 'hold') {
+            this.input.press('sas');
+        } else {
+            this.input.setSasMode(mode);
+        }
+        // Reflect the choice in the menu, then dismiss it.
+        for (const [m, b] of this.sasModeButtons) b.classList.toggle('on', m === mode);
+        this.closeSasMenu();
     }
 
     private updateRoll(): void {
