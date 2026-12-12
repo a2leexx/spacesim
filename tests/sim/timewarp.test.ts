@@ -37,14 +37,17 @@ describe('clampWarp', () => {
     });
 
     it('thrust clamps warp to the thrust cap, not to 1', () => {
-        expect(clampWarp(10000, 1e9, true)).toBe(100);
+        // At 1e9 m the altitude cap is 100000, so the thrust cap wins; the
+        // result snaps down to the largest step ≤ THRUST_WARP_CAP.
+        expect(clampWarp(1e6, 1e9, true)).toBe(THRUST_WARP_CAP);
+        expect(clampWarp(1e6, 1e9, true)).toBeGreaterThan(1);
     });
 
-    it('WARP_STEPS is ascending, starts at 1, reaches 100000', () => {
+    it('WARP_STEPS is ascending, starts at 1, reaches 500000', () => {
         expect(WARP_STEPS[0]).toBe(1);
         for (let i = 1; i < WARP_STEPS.length; i++) {
             expect(WARP_STEPS[i]).toBeGreaterThan(WARP_STEPS[i - 1]);
         }
-        expect(WARP_STEPS[WARP_STEPS.length - 1]).toBe(100000);
+        expect(WARP_STEPS[WARP_STEPS.length - 1]).toBe(500000);
     });
 });

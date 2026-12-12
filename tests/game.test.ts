@@ -126,7 +126,7 @@ describe('Game', () => {
         g.requestedWarp = 10000;
         g.ship.throttle = 1;
         g.frame(0.1);
-        expect(g.warp).toBe(100); // THRUST_WARP_CAP, below the 200 km altitude cap of 500
+        expect(g.warp).toBe(500); // altitude cap at 200 km (500) is below THRUST_WARP_CAP (1000)
     });
 
     it('warp change keeps altitude continuous', () => {
