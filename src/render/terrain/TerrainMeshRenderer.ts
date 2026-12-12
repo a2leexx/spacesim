@@ -1,0 +1,89 @@
+import * as THREE from 'three';
+import type { Body } from '../../sim/body';
+import { nodeDir } from '../../sim/planetGrid';
+import { rotationQuat } from '../../sim/rotation';
+import { scale, sub, type Vec3 } from '../../sim/vec3';
+import type { TerrainHeightAtlas } from './TerrainHeightAtlas';
+import type { TerrainLeaf } from './TerrainTypes';
+import { createTerrainGrid, terrainHeightUniform } from './TerrainVertexShader';
+
+export class TerrainMeshRenderer {
+    private mesh: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> | undefined;
+    private translation = new THREE.Matrix4();
+    private rotationMatrix = new THREE.Matrix4();
+    private quat3 = new THREE.Quaternion();
+
+    constructor(
+        private scene: THREE.Scene,
+        private capacity: number
+    ) {}
+
+    setVisible(visible: boolean): void {
+        if (this.mesh) this.mesh.visible = visible;
+    }
+
+    ensure(material: THREE.MeshStandardMaterial, height: THREE.Texture): void {
+        if (this.mesh?.material === material) return;
+        this.dispose();
+        terrainHeightUniform(material).value = height;
+        material.needsUpdate = true;
+        this.mesh = new THREE.InstancedMesh(
+            createTerrainGrid(this.capacity),
+            material,
+            this.capacity
+        );
+        this.mesh.frustumCulled = false;
+        this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        this.mesh.name = 'GPU terrain';
+        this.scene.add(this.mesh);
+    }
+
+    draw(
+        leaves: readonly TerrainLeaf[],
+        body: Body,
+        atlas: TerrainHeightAtlas,
+        planetPos: Vec3,
+        origin: Vec3,
+        t: number
+    ): void {
+        const mesh = this.mesh!;
+        const tile = mesh.geometry.getAttribute('terrainTile');
+        const slot = mesh.geometry.getAttribute('terrainSlot');
+        const q = rotationQuat(body.rotation, t);
+        const quat = this.quat3.set(q.x, q.y, q.z, q.w);
+        this.rotationMatrix.makeRotationFromQuaternion(quat);
+        const e = this.rotationMatrix.elements;
+        const center = sub(planetPos, origin);
+        for (let i = 0; i < leaves.length; i++) {
+            const { node, neighbors } = leaves[i];
+            const size = 2 ** -node.depth;
+            const [x, y] = atlas.originOf(node);
+            const mask = neighbors.reduce(
+                (bits, depth, edge) => (depth === node.depth - 1 ? bits | (1 << edge) : bits),
+                0
+            );
+            tile.setXYZW(i, node.face, node.ix * size, node.iz * size, size);
+            slot.setXYZ(i, x, y, mask);
+            const off = scale(nodeDir(node), body.radius);
+            const rx = e[0] * off.x + e[4] * off.y + e[8] * off.z + center.x;
+            const ry = e[1] * off.x + e[5] * off.y + e[9] * off.z + center.y;
+            const rz = e[2] * off.x + e[6] * off.y + e[10] * off.z + center.z;
+            this.translation.makeRotationFromQuaternion(quat).setPosition(rx, ry, rz);
+            mesh.setMatrixAt(i, this.translation);
+        }
+        tile.needsUpdate = true;
+        slot.needsUpdate = true;
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.count = leaves.length;
+        mesh.visible = true;
+    }
+
+    dispose(): void {
+        if (!this.mesh) return;
+        this.scene.remove(this.mesh);
+        this.mesh.geometry.dispose();
+        terrainHeightUniform(this.mesh.material).value = null;
+        this.mesh.dispose();
+        this.mesh = undefined;
+    }
+}

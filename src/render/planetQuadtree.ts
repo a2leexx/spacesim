@@ -11,8 +11,8 @@ import {
     SPLIT_K,
     type QNode,
 } from '../sim/planetGrid';
-import type { SurfaceMaterialCache } from './surfaceMaterialCache';
-import { GpuTerrain, type TerrainLeaf } from './gpuTerrain';
+import type { SurfaceMaterialCache } from './SurfaceMaterialCache';
+import { GpuTerrain, type TerrainLeaf } from './terrain/GpuTerrain';
 import type { Game } from '../game';
 
 export {
@@ -132,7 +132,6 @@ export class PlanetQuadtree {
         }
         this.gpu.setVisible(true);
         const material = this.surfaces.material(body, 'gpuTerrain');
-        this.surfaces.update();
         // The quadtree selects detail by ship position in the body frame; convert
         // the inertial ship offset into the co-rotating (body) frame, matching the
         // body-fixed leaf directions and the rendered surface.

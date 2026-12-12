@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { SurfaceMaterialCache } from '../../src/render/surfaceMaterialCache';
+import { SurfaceMaterialCache } from '../../src/render/SurfaceMaterialCache';
 import type { Body } from '../../src/sim/body';
 
 describe('SurfaceMaterialCache', () => {
@@ -36,9 +36,16 @@ describe('SurfaceMaterialCache', () => {
         surfaces.update();
         expect(renderer.render).toHaveBeenCalledTimes(6);
 
+        const bakedQuadtree = surfaces.material(body, 'gpuTerrain');
+        const bakedSphere = surfaces.material(body, 'sphere');
+        expect(bakedQuadtree).not.toBe(quadtree);
+        expect(bakedSphere).not.toBe(sphere);
+        expect(quadtree.vertexColors).toBe(true);
+        expect(sphere.vertexColors).toBe(true);
+
         for (const [material, direction, attribute] of [
-            [quadtree, 'terrainDirection(position.xy)', 'uniform sampler2D uTerrainHeight;'],
-            [sphere, 'normalize(position)', ''],
+            [bakedQuadtree, 'terrainDirection(position.xy)', 'uniform sampler2D uTerrainHeight;'],
+            [bakedSphere, 'normalize(position)', ''],
         ] as const) {
             const shader = {
                 uniforms: {},
@@ -70,5 +77,29 @@ describe('SurfaceMaterialCache', () => {
         expect(renderer.render).toHaveBeenCalledTimes(6);
         for (let i = 0; i < 6; i++) surfaces.update();
         expect(renderer.render).toHaveBeenCalledTimes(12);
+    });
+
+    it('disposes material variants and removes a pending body from the bake queue', () => {
+        const renderer = {
+            getRenderTarget: vi.fn(() => null),
+            setRenderTarget: vi.fn(),
+            render: vi.fn(),
+        };
+        const surfaces = new SurfaceMaterialCache(renderer as never, 8);
+        const first = { id: '1a', radius: 1000, kind: 'planet' } as Body;
+        const second = { id: '2a', radius: 2000, kind: 'planet' } as Body;
+        const material = surfaces.material(first, 'sphere');
+        const disposed = vi.fn();
+        material.addEventListener('dispose', disposed);
+        surfaces.material(second, 'sphere');
+
+        surfaces.dispose(first.id);
+        expect(disposed).toHaveBeenCalledTimes(1);
+        surfaces.update();
+        expect(renderer.setRenderTarget).toHaveBeenCalledWith(expect.anything(), 0);
+        expect(renderer.render).toHaveBeenCalledTimes(1);
+        for (let i = 0; i < 5; i++) surfaces.update();
+        expect(surfaces.material(second, 'sphere').vertexColors).toBe(false);
+        surfaces.dispose();
     });
 });

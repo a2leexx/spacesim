@@ -18,7 +18,7 @@ async function boot(): Promise<void> {
         '<div id="help">mouse: orbit/zoom · W/S pitch · A/D yaw · Q/E roll · Shift/Ctrl throttle · Z full · X cut · T sas · G/H pro/retro · N/B normal/anti · R/F radial out/in · &lt;/&gt; warp · M map · P physics debug · ` reset ref</div>';
 
     const scene = new SceneManager(document.querySelector<HTMLDivElement>('#view')!);
-    const game = new Game(createUniverseWorld(), scene);
+    const game = new Game(createUniverseWorld());
     const map = new Map3DView(app, scene.mapRenderer(), scene.surfaceMaterials());
     const input = new Input();
     input.attach();
@@ -30,7 +30,8 @@ async function boot(): Promise<void> {
         const dt = Math.min((now - last) / 1000, 0.1);
         last = now;
         game.command = input.consume();
-        game.frame(dt);
+        game.update(dt);
+        scene.render(game);
 
         const h = game.hudValues();
         let targetLine = '';

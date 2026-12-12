@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { createPlanetSurfaceMaterial } from '../../src/render/planetSurfaceMaterial';
+import { createProceduralSurfaceMaterial } from '../../src/render/SurfaceMaterialFactory';
 import type { Body } from '../../src/sim/body';
 
-describe('createPlanetSurfaceMaterial', () => {
+describe('createProceduralSurfaceMaterial', () => {
     it.each([
         ['gpuTerrain', 'terrainDirection(position.xy)'],
         ['sphere', 'normalize(position)'],
     ] as const)('computes biome colors only in the %s vertex shader', (kind, source) => {
         const body = { id: '1a', radius: 1000, kind: 'planet' } as Body;
-        const material = createPlanetSurfaceMaterial(body, kind);
+        const material = createProceduralSurfaceMaterial(body, kind);
         const shader = {
             uniforms: {},
             vertexShader: '#include <common>\n#include <color_vertex>',

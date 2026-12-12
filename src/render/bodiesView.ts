@@ -34,6 +34,7 @@ export class BodiesView {
                 this.meshes.set(b.id, mesh);
                 this.scene.add(mesh);
             }
+            mesh.material = this.surfaces.material(b, 'sphere');
             mesh.visible = true;
             const p = sub(bodyPosition(game.fullWorld, b.id, game.time), origin);
             mesh.position.set(p.x, p.y, p.z);

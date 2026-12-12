@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TerrainSlots, terrainAnchor } from '../../src/render/gpuTerrain';
+import { TerrainSlots, terrainAnchor } from '../../src/render/terrain/GpuTerrain';
 import type { QNode } from '../../src/render/planetQuadtree';
 
 const a: QNode = { face: 2, depth: 1, ix: 0, iz: 0 };

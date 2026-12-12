@@ -1,0 +1,92 @@
+import * as THREE from 'three';
+import type { Body } from '../sim/body';
+import { bodyColor } from './appearance';
+import { BIOME_GLSL } from './terrain/SurfaceColorShader';
+import { permutationTexture } from './terrain/GpuTerrainField';
+import { applyGpuTerrainVertex } from './terrain/TerrainVertexShader';
+
+export type SurfaceGeometryKind = 'sphere' | 'gpuTerrain';
+
+export interface SurfaceMaterialVariants {
+    procedural: THREE.MeshStandardMaterial;
+    baked: THREE.MeshStandardMaterial;
+}
+
+export function surfaceDirection(kind: SurfaceGeometryKind): string {
+    if (kind === 'gpuTerrain') return 'terrainDirection(position.xy)';
+    return 'normalize(position)';
+}
+
+function baseMaterial(vertexColors: boolean): THREE.MeshStandardMaterial {
+    return new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 1,
+        side: THREE.DoubleSide,
+        vertexColors,
+    });
+}
+
+export function createProceduralSurfaceMaterial(
+    body: Body,
+    kind: SurfaceGeometryKind
+): THREE.MeshStandardMaterial {
+    const material = baseMaterial(true);
+    const permTexture = permutationTexture(body);
+    material.onBeforeCompile = (shader) => {
+        shader.uniforms.uPerm = { value: permTexture };
+        shader.uniforms.uRadius = { value: body.radius };
+        shader.uniforms.uBaseColor = { value: new THREE.Color(bodyColor(body)) };
+        if (kind === 'gpuTerrain') applyGpuTerrainVertex(shader, material, body.radius);
+        const direction = surfaceDirection(kind);
+        shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', `#include <common>\n${BIOME_GLSL}`)
+            .replace(
+                '#include <color_vertex>',
+                `#include <color_vertex>\nvColor.rgb = biomeColor(${direction});`
+            );
+    };
+    material.addEventListener('dispose', () => permTexture.dispose());
+    return material;
+}
+
+function createBakedMaterial(
+    body: Body,
+    kind: SurfaceGeometryKind,
+    target: THREE.WebGLCubeRenderTarget
+): THREE.MeshStandardMaterial {
+    const material = baseMaterial(false);
+    material.customProgramCacheKey = () => `planet-surface-cubemap-${kind}`;
+    material.onBeforeCompile = (shader) => {
+        shader.uniforms.uSurfaceMap = { value: target.texture };
+        if (kind === 'gpuTerrain') applyGpuTerrainVertex(shader, material, body.radius);
+        const varying = 'varying vec3 vSurfaceDirection;';
+        const direction = surfaceDirection(kind);
+        shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', `#include <common>\n${varying}`)
+            .replace(
+                '#include <color_vertex>',
+                `#include <color_vertex>\nvSurfaceDirection = ${direction};`
+            );
+        shader.fragmentShader = shader.fragmentShader
+            .replace(
+                '#include <common>',
+                `#include <common>\n${varying}\nuniform samplerCube uSurfaceMap;`
+            )
+            .replace(
+                '#include <color_fragment>',
+                '#include <color_fragment>\ndiffuseColor.rgb = texture(uSurfaceMap, normalize(vSurfaceDirection)).rgb;'
+            );
+    };
+    return material;
+}
+
+export function createSurfaceMaterials(
+    body: Body,
+    kind: SurfaceGeometryKind,
+    target: THREE.WebGLCubeRenderTarget
+): SurfaceMaterialVariants {
+    return {
+        procedural: createProceduralSurfaceMaterial(body, kind),
+        baked: createBakedMaterial(body, kind, target),
+    };
+}

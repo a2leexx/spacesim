@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { v3, scale, norm } from '../../src/sim/vec3';
 import { heightAt, RapierShip, SHIP_HALF_HEIGHT } from '../../src/physics/rapierShip';
-import { surfaceHeight } from '../../src/sim/noise';
+import { surfaceHeight } from '../../src/sim/terrain/TerrainField';
 import { quatRotate, quatFromAxisAngle } from '../../src/sim/ship';
 import type { Body } from '../../src/sim/body';
 import type { ShipState } from '../../src/sim/ship';
@@ -153,7 +153,7 @@ describe('RapierShip', () => {
     });
 
     const leavesOf = (rs: RapierShip): Map<string, unknown> =>
-        (rs as unknown as { groundLeaves: Map<string, unknown> }).groundLeaves;
+        (rs as unknown as { ground: { groundLeaves: Map<string, unknown> } }).ground.groundLeaves;
 
     it('builds one trimesh body per deepest leaf and rests on the side of the planet', () => {
         const rs = new RapierShip(1000);
@@ -180,12 +180,14 @@ describe('RapierShip', () => {
         rs.buildGround(body, start);
         const leaves = (
             rs as unknown as {
-                groundLeaves: Map<
-                    string,
-                    { body: RAPIER.RigidBody; anchor: { x: number; y: number; z: number } }
-                >;
+                ground: {
+                    groundLeaves: Map<
+                        string,
+                        { body: RAPIER.RigidBody; anchor: { x: number; y: number; z: number } }
+                    >;
+                };
             }
-        ).groundLeaves;
+        ).ground.groundLeaves;
         let checked = 0;
         for (const { body: leafBody, anchor } of leaves.values()) {
             const shape = leafBody.collider(0)?.shape as unknown as {

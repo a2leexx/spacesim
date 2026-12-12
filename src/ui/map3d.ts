@@ -198,6 +198,7 @@ export class Map3DView {
         // Bodies + LOD
         for (const b of world.bodies) {
             const v = this.visualFor(b);
+            if (b.kind !== 'star') v.real.material = this.surfaces.material(b, 'sphere');
             const p = sub(bodyPosition(world, b.id, game.time), focusPos);
             const camDist = this.camera.position.distanceTo(new THREE.Vector3(p.x, p.y, p.z));
             const markerScale = camDist * 0.012;

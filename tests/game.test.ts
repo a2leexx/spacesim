@@ -86,22 +86,22 @@ describe('Game', () => {
         const g = new Game(createM1World());
         const alt0 = altitude(g);
         g.ship.throttle = 1;
-        for (let i = 0; i < 20; i++) g.frame(0.05);
+        for (let i = 0; i < 20; i++) g.update(0.05);
         expect(altitude(g)).toBeGreaterThan(alt0);
     });
 
     it('throttle: Shift ramps up, X cuts to 0, Z sets full', () => {
         const g = new Game(createM1World());
         g.command.throttleUp = true;
-        g.frame(0.5);
+        g.update(0.5);
         expect(g.ship.throttle).toBeCloseTo(0.5, 6);
         g.command.throttleUp = false;
         g.command.cut = true;
-        g.frame(0.05);
+        g.update(0.05);
         expect(g.ship.throttle).toBe(0);
         g.command.cut = false;
         g.command.fullThrottle = true;
-        g.frame(0.05);
+        g.update(0.05);
         expect(g.ship.throttle).toBe(1);
     });
 
@@ -115,7 +115,7 @@ describe('Game', () => {
         const g = new Game(createM1World());
         setOrbit(g, 200e3);
         g.command.warp = 1; // warp up edge
-        g.frame(0.1);
+        g.update(0.1);
         expect(g.warp).toBe(2);
         expect(g.time).toBeCloseTo(0.2, 6);
     });
@@ -125,7 +125,7 @@ describe('Game', () => {
         setOrbit(g, 200e3);
         g.requestedWarp = 10000;
         g.ship.throttle = 1;
-        g.frame(0.1);
+        g.update(0.1);
         expect(g.warp).toBe(500); // altitude cap at 200 km (500) is below THRUST_WARP_CAP (1000)
     });
 
@@ -133,11 +133,11 @@ describe('Game', () => {
         const g = new Game(createM1World());
         setOrbit(g, 200e3);
         g.command.warp = 1;
-        g.frame(0.1); // enter warp 2
+        g.update(0.1); // enter warp 2
         const altBefore = altitude(g);
         g.requestedWarp = 1;
         g.command.warp = 0;
-        g.frame(0.1); // back to warp 1
+        g.update(0.1); // back to warp 1
         expect(g.warp).toBe(1);
         expect(altitude(g)).toBeCloseTo(altBefore, -3);
     });
@@ -154,11 +154,11 @@ describe('Game', () => {
         const g = new Game(createM1World());
         const star = g.fullWorld.byId.get('star1')!;
         g.refBody = star;
-        g.frame(1 / 60);
+        g.update(1 / 60);
         expect(g.hudRef()).toBe(star);
         expect(Number.isFinite(g.hudValues().apoapsis)).toBe(true);
         const auto = new Game(createM1World());
-        auto.frame(1 / 60);
+        auto.update(1 / 60);
         expect(auto.hudRef()).toBe(auto.central);
     });
 
@@ -166,7 +166,7 @@ describe('Game', () => {
         const g = new Game(createM1World());
         g.refBody = g.fullWorld.byId.get('star1')!;
         g.command.resetRef = true;
-        g.frame(1 / 60);
+        g.update(1 / 60);
         expect(g.refBody).toBeNull();
         expect(g.hudRef()).toBe(g.central);
     });
@@ -179,16 +179,16 @@ describe('Game', () => {
         g.ship.r = add(pp, v3(r, 0, 0));
         g.ship.v = add(pv, v3(0, 2000, 0)); // sub-circular: descent into the atmosphere
         (g as unknown as { rapierActive: boolean }).rapierActive = false;
-        g.frame(0.05);
+        g.update(0.05);
         const apo0 = g.hudValues().apoapsis;
         g.ship.throttle = 0.5;
         g.ship.attitude = { w: Math.SQRT1_2, x: -Math.SQRT1_2, y: 0, z: 0 }; // thrust retrograde
-        for (let i = 0; i < 20; i++) g.frame(0.05);
+        for (let i = 0; i < 20; i++) g.update(0.05);
         g.ship.throttle = 0;
         g.requestedWarp = 10000;
         let maxApo = g.hudValues().apoapsis;
         for (let i = 0; i < 600; i++) {
-            g.frame(1 / 60);
+            g.update(1 / 60);
             maxApo = Math.max(maxApo, g.hudValues().apoapsis);
         }
         expect(maxApo).toBeLessThanOrEqual(apo0 * 1.02);
@@ -197,10 +197,10 @@ describe('Game', () => {
     it('T toggles SAS', () => {
         const g = new Game(createM1World());
         g.command.sasToggle = true;
-        g.frame(0.05);
+        g.update(0.05);
         expect(g.sas).toBe(true);
         g.command.sasToggle = true;
-        g.frame(0.05);
+        g.update(0.05);
         expect(g.sas).toBe(false);
     });
 
@@ -209,12 +209,12 @@ describe('Game', () => {
         setOrbit(g, 200e3); // in orbit: Rapier active, no ground contact
         (g as unknown as { rapierActive: boolean }).rapierActive = false;
         g.command.pitch = 1;
-        for (let i = 0; i < 30; i++) g.frame(1 / 60);
+        for (let i = 0; i < 30; i++) g.update(1 / 60);
         expect(g.ship.omega.x).toBeGreaterThan(0.1);
         g.command.pitch = 0;
         g.command.sasToggle = true;
-        g.frame(1 / 60);
-        for (let i = 0; i < 300; i++) g.frame(1 / 60);
+        g.update(1 / 60);
+        for (let i = 0; i < 300; i++) g.update(1 / 60);
         expect(len(g.ship.omega)).toBeLessThan(0.05);
     });
 
@@ -224,10 +224,10 @@ describe('Game', () => {
         g.ship.omega = v3(0.4, -0.2, 0.1);
         g.requestedWarp = 50;
         g.command.sasToggle = true;
-        g.frame(1 / 60);
+        g.update(1 / 60);
         expect(g.warp).toBe(50);
         const target = g.ship.attitude;
-        for (let i = 0; i < 300; i++) g.frame(1 / 60);
+        for (let i = 0; i < 300; i++) g.update(1 / 60);
         expect(len(g.ship.omega)).toBeLessThan(0.05);
         const d = Math.abs(
             g.ship.attitude.w * target.w +
@@ -243,13 +243,13 @@ describe('Game', () => {
         setOrbit(g, 200e3);
         (g as unknown as { rapierActive: boolean }).rapierActive = false; // re-seed Rapier at the orbit
         g.command.sasToggle = true;
-        g.frame(1 / 60);
+        g.update(1 / 60);
         const before = { ...g.ship.attitude };
         g.command.pitch = 1;
-        for (let i = 0; i < 30; i++) g.frame(1 / 60);
+        for (let i = 0; i < 30; i++) g.update(1 / 60);
         expect(g.ship.omega.x).toBeGreaterThan(0.05);
         g.command.pitch = 0;
-        for (let i = 0; i < 300; i++) g.frame(1 / 60);
+        for (let i = 0; i < 300; i++) g.update(1 / 60);
         expect(len(g.ship.omega)).toBeLessThan(0.05);
         const d = Math.abs(
             g.ship.attitude.w * before.w +
@@ -271,16 +271,16 @@ describe('Game', () => {
             'radial-in',
         ] as const) {
             g.command.sasMode = mode;
-            g.frame(1 / 60);
+            g.update(1 / 60);
             expect(g.sas).toBe(true);
             expect(g.sasMode).toBe(mode);
         }
         g.command.sasMode = 'radial-in';
-        g.frame(1 / 60);
+        g.update(1 / 60);
         expect(g.sas).toBe(false);
         expect(g.sasMode).toBeNull();
         g.command.sasToggle = true;
-        g.frame(1 / 60);
+        g.update(1 / 60);
         expect(g.sas).toBe(true);
         expect(g.sasMode).toBe('hold');
     });
@@ -290,14 +290,14 @@ describe('Game', () => {
         setOrbit(g, 200e3);
         (g as unknown as { rapierActive: boolean }).rapierActive = false;
         g.command.sasMode = 'prograde';
-        g.frame(1 / 60);
-        for (let i = 0; i < 300; i++) g.frame(1 / 60);
+        g.update(1 / 60);
+        for (let i = 0; i < 300; i++) g.update(1 / 60);
         let velocity = norm(sub(g.ship.v, bodyVelocity(g.fullWorld, g.central.id, g.time)));
         expect(dot(quatRotate(g.ship.attitude, v3(0, 0, 1)), velocity)).toBeGreaterThan(0.999);
 
         const planetVel = bodyVelocity(g.fullWorld, g.central.id, g.time);
         g.ship.v = add(planetVel, v3(0, 0, velocity.y * len(sub(g.ship.v, planetVel))));
-        for (let i = 0; i < 300; i++) g.frame(1 / 60);
+        for (let i = 0; i < 300; i++) g.update(1 / 60);
         velocity = norm(sub(g.ship.v, bodyVelocity(g.fullWorld, g.central.id, g.time)));
         expect(dot(quatRotate(g.ship.attitude, v3(0, 0, 1)), velocity)).toBeGreaterThan(0.999);
     });
@@ -307,11 +307,11 @@ describe('Game', () => {
         setOrbit(g, 200e3);
         (g as unknown as { rapierActive: boolean }).rapierActive = false;
         g.command.sasMode = 'normal';
-        g.frame(1 / 60);
+        g.update(1 / 60);
         g.command.pitch = 1;
-        for (let i = 0; i < 30; i++) g.frame(1 / 60);
+        for (let i = 0; i < 30; i++) g.update(1 / 60);
         g.command.pitch = 0;
-        for (let i = 0; i < 300; i++) g.frame(1 / 60);
+        for (let i = 0; i < 300; i++) g.update(1 / 60);
         expect(g.sasMode).toBe('normal');
         expect(quatRotate(g.ship.attitude, v3(0, 0, 1)).z).toBeGreaterThan(0.999);
     });
@@ -336,7 +336,7 @@ describe('Game', () => {
                 sub(g.ship.v, bodyVelocity(g.fullWorld, g.target.id, g.time))
             )!;
             g.command.sasMode = mode;
-            g.frame(1 / 60);
+            g.update(1 / 60);
             const actual = (g as unknown as { sasTarget: typeof expected }).sasTarget;
             expect(actual).toEqual(expected);
         }
@@ -348,7 +348,7 @@ describe('Game', () => {
         g.target = g.fullWorld.byId.get('star1')!;
         g.ship.v = bodyVelocity(g.fullWorld, g.target.id, g.time);
         g.command.sasMode = 'prograde';
-        g.frame(1 / 60);
+        g.update(1 / 60);
         expect(Object.values(g.ship.attitude).every(Number.isFinite)).toBe(true);
         expect(Object.values(g.ship.omega).every(Number.isFinite)).toBe(true);
         expect(
@@ -361,7 +361,7 @@ describe('Game', () => {
         const initial = { ...g.ship.attitude };
         g.ship.v = bodyVelocity(g.fullWorld, g.central.id, g.time);
         g.command.sasMode = 'prograde';
-        for (let i = 0; i < 300; i++) g.frame(1 / 60);
+        for (let i = 0; i < 300; i++) g.update(1 / 60);
         expect(Object.values(g.ship.attitude).every(Number.isFinite)).toBe(true);
         expect(Object.values(g.ship.omega).every(Number.isFinite)).toBe(true);
         expect(

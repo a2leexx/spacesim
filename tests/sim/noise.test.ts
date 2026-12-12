@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { perlin3, fbm3, ridgedMultifractal3, surfaceHeight, PAD_RADIUS } from '../../src/sim/noise';
+import { perlin3, fbm3, ridgedMultifractal3 } from '../../src/sim/noise';
+import { surfaceHeight, PAD_RADIUS } from '../../src/sim/terrain/TerrainField';
 import { v3 } from '../../src/sim/vec3';
 import type { Body } from '../../src/sim/body';
 

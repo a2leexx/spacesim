@@ -8,11 +8,11 @@ import { Skybox } from './skybox';
 import { StarView } from './starView';
 import { BodiesView } from './bodiesView';
 import { AtmosphereView, systemStar, starFade } from './atmosphereView';
-import { SurfaceMaterialCache } from './surfaceMaterialCache';
+import { SurfaceMaterialCache } from './SurfaceMaterialCache';
 import { RapierDebugView } from './rapierDebugView';
 import { OrbitCameraController } from './orbitCamera';
 import { toRotating } from '../sim/rotation';
-import { surfaceHeight } from '../sim/noise';
+import { surfaceHeight } from '../sim/terrain/TerrainField';
 
 const _drawingBufferSize = new THREE.Vector2();
 // Time constant (seconds) for smoothly rotating the camera "up" toward its
@@ -78,7 +78,11 @@ export class SceneManager {
         this.controls.clampPosition = (pos) => {
             const body = this.currentCentral;
             if (!body || !this.currentPlanetRel) return pos;
-            const rel = { x: pos.x - this.currentPlanetRel.x, y: pos.y - this.currentPlanetRel.y, z: pos.z - this.currentPlanetRel.z };
+            const rel = {
+                x: pos.x - this.currentPlanetRel.x,
+                y: pos.y - this.currentPlanetRel.y,
+                z: pos.z - this.currentPlanetRel.z,
+            };
             const r = len(rel);
             if (r < 1e-6) return pos;
             const dir = scale(rel, 1 / r);
@@ -132,7 +136,9 @@ export class SceneManager {
             depthTest: false,
             depthWrite: false,
         });
-        this.compositeScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.compositeMaterial));
+        this.compositeScene.add(
+            new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.compositeMaterial)
+        );
 
         window.addEventListener('resize', this.onResize);
     }
@@ -172,6 +178,7 @@ export class SceneManager {
         const shipWorld = game.ship.r; // already inertial; floating origin at the ship
         const origin = shipWorld;
 
+        this.surfaces.update();
         this.planetView.update(game, planetPos, origin);
         this.shipView.update(game.ship, shipWorld, origin);
         this.bodiesView.update(game, origin);

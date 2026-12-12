@@ -18,7 +18,6 @@ import { RapierShip, SHIP_HALF_HEIGHT } from './physics/rapierShip';
 import { toRotating, toInertial, omegaVec } from './sim/rotation';
 import { defaultCommand, type Command } from './ui/input';
 import { computeHud, type HudValues } from './ui/hud';
-import type { SceneManager } from './render/scene';
 
 // Rapier owns the ship at x1 within a body's vicinity (velocity floating origin
 // keeps local speed small). Far cruise uses the float64 integrator (f32-safe).
@@ -53,11 +52,9 @@ export class Game {
     sas = false;
     sasMode: 'hold' | OrbitSasMode | null = null;
     private sasTarget: Quat;
-    private scene: SceneManager | null;
 
-    constructor(world: World, scene: SceneManager | null = null) {
+    constructor(world: World) {
         this.fullWorld = world;
-        this.scene = scene;
         this.central = world.byId.get('1a')!;
         this.rapierCentralId = this.central.id;
         this.dynWorld = this.makeDynWorld(this.central);
@@ -89,7 +86,7 @@ export class Game {
         return createWorld([{ ...b, parent: null, orbit: null, position: v3(0, 0, 0) }]);
     }
 
-    frame(dtReal: number): void {
+    update(dtReal: number): void {
         const cmd = this.command;
         if (cmd.throttleUp) this.ship.throttle = Math.min(1, this.ship.throttle + dtReal);
         if (cmd.throttleDown) this.ship.throttle = Math.max(0, this.ship.throttle - dtReal);
@@ -210,7 +207,6 @@ export class Game {
         }
 
         this.warp = warp;
-        this.scene?.render(this);
         this.command.warp = 0;
         this.command.fullThrottle = false;
         this.command.cut = false;

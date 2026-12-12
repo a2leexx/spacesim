@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Vec3 } from '../sim/vec3';
 import type { Game } from '../game';
 import { PlanetQuadtree } from './planetQuadtree';
-import { SurfaceMaterialCache } from './surfaceMaterialCache';
+import { SurfaceMaterialCache } from './SurfaceMaterialCache';
 
 // Façade over the cube-sphere quadtree: the whole globe is rendered at coarse LOD
 // and deepens continuously near the ship, so there is no sphere/patch swap or pop.
