@@ -50,7 +50,7 @@ interface SurfaceEntry {
     face: number;
 }
 
-export class CentralPlanetSurface {
+export class SurfaceMaterialCache {
     private entries = new Map<string, SurfaceEntry>();
     private bakeScene = new THREE.Scene();
     private bakeCamera = new THREE.Camera();

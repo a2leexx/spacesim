@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CentralPlanetSurface } from '../../src/render/centralPlanetSurface';
+import { SurfaceMaterialCache } from '../../src/render/surfaceMaterialCache';
 import type { Body } from '../../src/sim/body';
 
-describe('CentralPlanetSurface', () => {
+describe('SurfaceMaterialCache', () => {
     it('bakes one face per update and shares the cubemap between quadtree and sphere', () => {
         const renderer = {
             getRenderTarget: vi.fn(() => null),
@@ -10,7 +10,7 @@ describe('CentralPlanetSurface', () => {
             render: vi.fn(),
         };
         const body = { id: '1a', radius: 1000, kind: 'planet' } as Body;
-        const surfaces = new CentralPlanetSurface(renderer as never, 8);
+        const surfaces = new SurfaceMaterialCache(renderer as never, 8);
         const quadtree = surfaces.material(body, 'gpuTerrain');
         const sphere = surfaces.material(body, 'sphere');
         expect(surfaces.material(body, 'sphere')).toBe(sphere);
@@ -61,7 +61,7 @@ describe('CentralPlanetSurface', () => {
             setRenderTarget: vi.fn(),
             render: vi.fn(),
         };
-        const surfaces = new CentralPlanetSurface(renderer as never, 8);
+        const surfaces = new SurfaceMaterialCache(renderer as never, 8);
         const first = { id: '1a', radius: 1000, kind: 'planet' } as Body;
         const second = { id: '1b', radius: 2000, kind: 'planet' } as Body;
         surfaces.material(first, 'gpuTerrain');

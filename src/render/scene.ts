@@ -8,7 +8,7 @@ import { Skybox } from './skybox';
 import { StarView } from './starView';
 import { BodiesView } from './bodiesView';
 import { AtmosphereView, systemStar, starFade } from './atmosphereView';
-import { CentralPlanetSurface } from './centralPlanetSurface';
+import { SurfaceMaterialCache } from './surfaceMaterialCache';
 import { RapierDebugView } from './rapierDebugView';
 import { OrbitCameraController } from './orbitCamera';
 import { toRotating } from '../sim/rotation';
@@ -35,7 +35,7 @@ export class SceneManager {
     private bodiesView: BodiesView;
     private atmosphereView: AtmosphereView;
     private rapierDebug: RapierDebugView;
-    private surfaces: CentralPlanetSurface;
+    private surfaces: SurfaceMaterialCache;
     // The opaque scene is captured here so stars can read its depth before
     // drawing; the colour attachment is composited to the screen afterwards.
     private sceneTarget: THREE.WebGLRenderTarget;
@@ -99,7 +99,7 @@ export class SceneManager {
         this.scene.add(this.sun);
         this.scene.add(this.sun.target);
 
-        const surfaces = new CentralPlanetSurface(this.renderer);
+        const surfaces = new SurfaceMaterialCache(this.renderer);
         this.surfaces = surfaces;
         this.planetView = new PlanetView(this.scene, surfaces, this.renderer);
         this.shipView = new ShipView(this.scene);
@@ -259,7 +259,7 @@ export class SceneManager {
         this.renderer.autoClear = autoClear;
     }
 
-    surfaceMaterials(): CentralPlanetSurface {
+    surfaceMaterials(): SurfaceMaterialCache {
         return this.surfaces;
     }
 

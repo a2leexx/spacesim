@@ -11,7 +11,7 @@ import {
     SPLIT_K,
     type QNode,
 } from '../sim/planetGrid';
-import type { CentralPlanetSurface } from './centralPlanetSurface';
+import type { SurfaceMaterialCache } from './surfaceMaterialCache';
 import { GpuTerrain, type TerrainLeaf } from './gpuTerrain';
 import type { Game } from '../game';
 
@@ -111,7 +111,7 @@ export class PlanetQuadtree {
 
     constructor(
         scene: THREE.Scene,
-        private surfaces: CentralPlanetSurface,
+        private surfaces: SurfaceMaterialCache,
         renderer: THREE.WebGLRenderer
     ) {
         this.gpu = new GpuTerrain(scene, renderer);
