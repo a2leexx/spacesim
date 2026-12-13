@@ -60,8 +60,8 @@ uniform float uHm;
 uniform float uMieG;
 uniform float uSunIntensity;
 
-const int VIEW_SAMPLES = 16;
-const int LIGHT_SAMPLES = 8;
+const int VIEW_SAMPLES = 12;
+const int LIGHT_SAMPLES = 4;
 const float PI = 3.141592653589793;
 
 vec2 raySphere(vec3 ro, vec3 rd, float r) {
