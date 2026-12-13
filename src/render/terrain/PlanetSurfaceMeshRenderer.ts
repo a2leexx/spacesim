@@ -12,16 +12,16 @@ import {
     terrainOceanFloorUniform,
 } from './TerrainVertexShader';
 
-const OCEAN_FADE_START_ALTITUDE = 50000;
-const OCEAN_FADE_END_ALTITUDE = 200000;
+const OCEAN_FADE_START_RADIUS_FACTOR = 0.08;
+const OCEAN_FADE_END_RADIUS_FACTOR = 0.32;
 
-export function oceanOpacity(altitude: number): number {
+export function oceanOpacity(altitude: number, oceanRadius: number): number {
     const t = Math.max(
         0,
         Math.min(
             1,
-            (altitude - OCEAN_FADE_START_ALTITUDE) /
-                (OCEAN_FADE_END_ALTITUDE - OCEAN_FADE_START_ALTITUDE)
+            (altitude - oceanRadius * OCEAN_FADE_START_RADIUS_FACTOR) /
+                (oceanRadius * (OCEAN_FADE_END_RADIUS_FACTOR - OCEAN_FADE_START_RADIUS_FACTOR))
         )
     );
     return 1 - t * t * (3 - 2 * t);
@@ -113,7 +113,8 @@ export class PlanetSurfaceMeshRenderer {
         mesh.count = leaves.length;
         mesh.visible = true;
         if (this.ocean) {
-            const opacity = oceanOpacity(len(center) - body.radius - (body.ocean?.level ?? 0));
+            const oceanRadius = body.radius + body.ocean!.level;
+            const opacity = oceanOpacity(len(center) - oceanRadius, oceanRadius);
             const material = this.ocean.material;
             const transparent = opacity < 1;
             if (material.transparent !== transparent) {

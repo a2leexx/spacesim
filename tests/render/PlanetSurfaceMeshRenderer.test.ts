@@ -74,11 +74,14 @@ describe('PlanetSurfaceMeshRenderer', () => {
         expect(meshes(scene)).toHaveLength(0);
     });
 
-    it('fades smoothly from surface water to the baked ocean texture', () => {
-        expect(oceanOpacity(0)).toBe(1);
-        expect(oceanOpacity(50000)).toBe(1);
-        expect(oceanOpacity(125000)).toBe(0.5);
-        expect(oceanOpacity(200000)).toBe(0);
+    it('fades smoothly at altitudes derived from the ocean radius', () => {
+        expect(oceanOpacity(0, 1000)).toBe(1);
+        expect(oceanOpacity(80, 1000)).toBe(1);
+        expect(oceanOpacity(200, 1000)).toBe(0.5);
+        expect(oceanOpacity(320, 1000)).toBe(0);
+        expect(oceanOpacity(80, 2000)).toBe(1);
+        expect(oceanOpacity(400, 2000)).toBe(0.5);
+        expect(oceanOpacity(640, 2000)).toBe(0);
     });
 
     it('does not create an ocean mesh for a dry body', () => {
