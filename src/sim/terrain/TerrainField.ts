@@ -14,7 +14,13 @@ export interface TerrainFields {
 
 export function terrainFields(body: Body, p: Vec3): TerrainFields {
     const seed = seedOf(body.id);
-    const { biome, warp, plains: plainParams, mountains: mountainParams } = TERRAIN_DEFINITION;
+    const {
+        biome,
+        continents,
+        warp,
+        plains: plainParams,
+        mountains: mountainParams,
+    } = TERRAIN_DEFINITION;
     const warpPoint = scale(p, warp.frequency);
     const warpedP = {
         x: p.x + fbm3(warpPoint, warp.octaves, seed + warp.seedOffsets[0]) * warp.amplitude,
@@ -24,7 +30,7 @@ export function terrainFields(body: Body, p: Vec3): TerrainFields {
 
     const rawBiome = fbm3(scale(warpedP, biome.frequency), biome.octaves, seed);
     const biome01 = rawBiome * 0.5 + 0.5;
-    const mountainMask = smooth(
+    let mountainMask = smooth(
         Math.max(0, Math.min(1, (biome01 - biome.maskLow) / (biome.maskHigh - biome.maskLow)))
     );
 
@@ -41,9 +47,36 @@ export function terrainFields(body: Body, p: Vec3): TerrainFields {
     let height =
         plains * (1 - mountainMask * mountainParams.plainAttenuation) + mountains * mountainMask;
 
+    if (body.ocean) {
+        const continent01 =
+            fbm3(
+                scale(warpedP, continents.frequency),
+                continents.octaves,
+                seed + continents.seedOffset
+            ) *
+                0.5 +
+            0.5;
+        const continentMask = smooth(
+            Math.max(
+                0,
+                Math.min(
+                    1,
+                    (continent01 - continents.maskLow) / (continents.maskHigh - continents.maskLow)
+                )
+            )
+        );
+        const oceanFloor = continents.oceanFloor + plains;
+        const continentalPlateau = continents.continentalPlateau + height;
+        height = body.ocean.level + oceanFloor + (continentalPlateau - oceanFloor) * continentMask;
+        mountainMask *= continentMask;
+    }
+
     const pad = v3(0, body.radius, 0);
     const distance = len(sub(p, pad));
-    if (distance < PAD_RADIUS) height *= smooth(distance / PAD_RADIUS);
+    const padHeight = body.ocean ? TERRAIN_DEFINITION.oceanPadHeight : 0;
+    if (distance < PAD_RADIUS) {
+        height = padHeight + (height - padHeight) * smooth(distance / PAD_RADIUS);
+    }
 
     return { height, mountainMask };
 }

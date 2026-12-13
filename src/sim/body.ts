@@ -17,6 +17,11 @@ export interface Atmosphere {
 
 export type BodyKind = 'star' | 'planet' | 'moon';
 
+export interface Ocean {
+    level: number;
+    color: number;
+}
+
 export interface Body {
     id: string;
     name: string;
@@ -28,6 +33,7 @@ export interface Body {
     // Spin about `axis` (body frame) at `omega` rad/s from epoch angle `phase0`.
     rotation: Rotation;
     atmosphere: Atmosphere | null;
+    ocean?: Ocean;
     // Stars: radius and temperature are independent (white dwarfs are hot but
     // tiny, red giants are cool but huge). Temperature drives colour and, via
     // T^4, brightness; radius drives angular size.

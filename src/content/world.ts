@@ -30,6 +30,7 @@ export function createM1World(): World {
             orbit: { a: 1.496e10, e: 0, i: 0, phase0: 0 },
             rotation: { axis: v3(0, 0, 1), omega: 7.272e-5, phase0: 0 },
             atmosphere: { rho0: 1.2, H: 5000, top: 100000 },
+            ocean: { level: 0, color: 0x164a78 },
             appearance: { color: 0x6b8f3a },
         },
     ];
@@ -122,6 +123,7 @@ export function createHomeWorld(): World {
             orbit: { a: 1 * AU, e: 0, i: 0, phase0: 0 },
             rotation: { axis: v3(0, 0, 1), omega: 7.272e-5, phase0: 0 },
             atmosphere: { rho0: 1.2, H: 5000, top: 100000 },
+            ocean: { level: 0, color: 0x164a78 },
             appearance: { color: 0x6b8f3a },
         },
         {

@@ -1,5 +1,6 @@
 export const TERRAIN_DEFINITION = {
     padRadius: 500,
+    oceanPadHeight: 150,
     plains: {
         amplitude: 150,
         octaves: 4,
@@ -18,6 +19,15 @@ export const TERRAIN_DEFINITION = {
         maskLow: 0.45,
         maskHigh: 0.8,
     },
+    continents: {
+        frequency: 1 / 900000,
+        octaves: 4,
+        seedOffset: 3019,
+        maskLow: 0.48,
+        maskHigh: 0.56,
+        oceanFloor: -3500,
+        continentalPlateau: 600,
+    },
     warp: {
         frequency: 1 / 300000,
         amplitude: 300000,
@@ -33,6 +43,7 @@ export const PERMUTATION_ROWS = {
     warp: [3, 6, 9],
     plains: 12,
     mountains: 16,
+    continents: 21,
 } as const;
 
 export const PERMUTATION_ROW_SEEDS = [
@@ -53,5 +64,9 @@ export const PERMUTATION_ROW_SEEDS = [
     ...Array.from(
         { length: TERRAIN_DEFINITION.mountains.octaves },
         (_, i) => TERRAIN_DEFINITION.mountains.seedOffset + i * TERRAIN_DEFINITION.octaveSeedStep
+    ),
+    ...Array.from(
+        { length: TERRAIN_DEFINITION.continents.octaves },
+        (_, i) => TERRAIN_DEFINITION.continents.seedOffset + i * TERRAIN_DEFINITION.octaveSeedStep
     ),
 ] as const;

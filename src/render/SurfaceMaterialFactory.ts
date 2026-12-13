@@ -35,6 +35,11 @@ export function createProceduralSurfaceMaterial(
     material.onBeforeCompile = (shader) => {
         shader.uniforms.uPerm = { value: permTexture };
         shader.uniforms.uRadius = { value: body.radius };
+        shader.uniforms.uOceanEnabled = { value: body.ocean ? 1 : 0 };
+        shader.uniforms.uOceanLevel = { value: body.ocean?.level ?? 0 };
+        shader.uniforms.uOceanColor = {
+            value: new THREE.Color(body.ocean?.color ?? 0x164a78),
+        };
         shader.uniforms.uBaseColor = { value: new THREE.Color(bodyColor(body)) };
         if (kind === 'gpuTerrain') applyGpuTerrainVertex(shader, material, body.radius);
         const direction = surfaceDirection(kind);

@@ -57,6 +57,9 @@ export class SurfaceTextureBaker {
             uniforms: {
                 uPerm: { value: null },
                 uRadius: { value: 0 },
+                uOceanEnabled: { value: 0 },
+                uOceanLevel: { value: 0 },
+                uOceanColor: { value: new THREE.Color() },
                 uBaseColor: { value: new THREE.Color() },
                 uFace: { value: 0 },
                 uResolution: { value: faceSize },
@@ -78,6 +81,9 @@ export class SurfaceTextureBaker {
         this.bakeMaterial.uniforms.uPerm.value = entry.permTexture;
         this.bakeMaterial.uniforms.uFace.value = entry.face;
         this.bakeMaterial.uniforms.uRadius.value = entry.body.radius;
+        this.bakeMaterial.uniforms.uOceanEnabled.value = entry.body.ocean ? 1 : 0;
+        this.bakeMaterial.uniforms.uOceanLevel.value = entry.body.ocean?.level ?? 0;
+        this.bakeMaterial.uniforms.uOceanColor.value.set(entry.body.ocean?.color ?? 0x164a78);
         this.bakeMaterial.uniforms.uBaseColor.value.set(bodyColor(entry.body));
         try {
             this.renderer.setRenderTarget(entry.target, entry.face);

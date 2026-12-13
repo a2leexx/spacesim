@@ -18,6 +18,7 @@ import { RapierShip, SHIP_HALF_HEIGHT } from './physics/rapierShip';
 import { toRotating, toInertial, omegaVec } from './sim/rotation';
 import { defaultCommand, type Command } from './ui/input';
 import { computeHud, type HudValues } from './ui/hud';
+import { surfaceHeight } from './sim/terrain/TerrainField';
 
 // Rapier owns the ship at x1 within a body's vicinity (velocity floating origin
 // keeps local speed small). Far cruise uses the float64 integrator (f32-safe).
@@ -62,7 +63,12 @@ export class Game {
 
         const planetPos = bodyPosition(world, this.central.id, 0);
         const planetVel = bodyVelocity(world, this.central.id, 0);
-        const localR = v3(0, this.central.radius + SHIP_HALF_HEIGHT, 0);
+        const padPoint = v3(0, this.central.radius, 0);
+        const localR = v3(
+            0,
+            this.central.radius + surfaceHeight(this.central, padPoint) + SHIP_HALF_HEIGHT,
+            0
+        );
         // At rest on the spinning surface: local (co-rotating) velocity is zero,
         // inertial velocity already carries the surface motion ω×r.
         const restWorld = toInertial(localR, v3(0, 0, 0), this.central.rotation, 0);

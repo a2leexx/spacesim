@@ -11,6 +11,7 @@ import { bodyPosition, bodyVelocity } from '../src/sim/world';
 import { dragAccel } from '../src/sim/atmosphere';
 import { orbitSasTarget, type OrbitSasMode } from '../src/sim/sas';
 import { omegaVec } from '../src/sim/rotation';
+import { TERRAIN_DEFINITION } from '../src/sim/terrain/TerrainDefinition';
 
 const MU = 3.986e12;
 const R = 6.371e5;
@@ -68,7 +69,7 @@ describe('Game', () => {
 
     it('spawns co-moving with the spinning surface on the pad', () => {
         const g = new Game(createM1World());
-        expect(g.ship.r.y).toBeCloseTo(R + SHIP_HALF_HEIGHT, 0);
+        expect(g.ship.r.y).toBeCloseTo(R + TERRAIN_DEFINITION.oceanPadHeight + SHIP_HALF_HEIGHT, 0);
         // co-moving: relative to the planet the ship only carries the surface
         // spin ω×r (the pad sits on the rotation equator), no extra drift.
         const pv = bodyVelocity(g.fullWorld, '1a', 0);
@@ -144,7 +145,10 @@ describe('Game', () => {
 
     it('HUD values are body-relative, not inertial', () => {
         const g = new Game(createM1World());
-        expect(g.hudValues().altitude).toBeCloseTo(SHIP_HALF_HEIGHT, 0); // on the pad
+        expect(g.hudValues().altitude).toBeCloseTo(
+            TERRAIN_DEFINITION.oceanPadHeight + SHIP_HALF_HEIGHT,
+            0
+        ); // on the elevated launch pad
         setOrbit(g, 200e3);
         expect(g.hudValues().altitude).toBeCloseTo(200e3, -2);
         expect(g.hudValues().apoapsis).toBeCloseTo(200e3, -2);

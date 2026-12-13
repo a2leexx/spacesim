@@ -38,6 +38,8 @@ export class TerrainHeightAtlas {
             uniforms: {
                 uPerm: { value: permutationTexture(body) },
                 uRadius: { value: body.radius },
+                uOceanEnabled: { value: body.ocean ? 1 : 0 },
+                uOceanLevel: { value: body.ocean?.level ?? 0 },
                 uFace: { value: 0 },
                 uTile: { value: new THREE.Vector3() },
                 uSlot: { value: new THREE.Vector2() },

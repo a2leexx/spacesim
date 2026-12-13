@@ -12,8 +12,9 @@ describe('TerrainDefinition', () => {
             ),
             ...Array.from({ length: 4 }, (_, i) => 1009 + i * d.octaveSeedStep),
             ...Array.from({ length: 5 }, (_, i) => 2017 + i * d.octaveSeedStep),
+            ...Array.from({ length: 4 }, (_, i) => 3019 + i * d.octaveSeedStep),
         ]);
-        expect(PERMUTATION_ROW_SEEDS).toHaveLength(21);
+        expect(PERMUTATION_ROW_SEEDS).toHaveLength(25);
     });
 
     it('injects shared amplitudes, frequencies and pad radius into GLSL', () => {

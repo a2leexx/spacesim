@@ -18,7 +18,11 @@ export interface TerrainParityResult {
 
 export async function measureTerrainParity(): Promise<TerrainParityResult> {
     const renderer = new THREE.WebGLRenderer();
-    const body = { id: '1a', radius: 6.371e5 } as Body;
+    const body = {
+        id: '1a',
+        radius: 6.371e5,
+        ocean: { level: 0, color: 0x164a78 },
+    } as Body;
     const nodes: QNode[] = [
         { face: 2, depth: 4, ix: 7, iz: 7 },
         { face: 0, depth: 3, ix: 2, iz: 5 },

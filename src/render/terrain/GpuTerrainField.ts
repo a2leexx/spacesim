@@ -40,6 +40,8 @@ const glslFloat = (value: number): string =>
 export const TERRAIN_FIELD_GLSL = /* glsl */ `
 uniform sampler2D uPerm;
 uniform float uRadius;
+uniform float uOceanEnabled;
+uniform float uOceanLevel;
 
 const float WARP_FREQ = ${glslFloat(d.warp.frequency)};
 const float WARP_AMP = ${glslFloat(d.warp.amplitude)};
@@ -51,6 +53,12 @@ const float RIDGE_BASE = ${glslFloat(d.mountains.ridgeBase)};
 const float MOUNTAIN_MASK_LOW = ${glslFloat(d.biome.maskLow)};
 const float MOUNTAIN_MASK_HIGH = ${glslFloat(d.biome.maskHigh)};
 const float MOUNTAIN_PLAIN_ATTENUATION = ${glslFloat(d.mountains.plainAttenuation)};
+const float CONTINENT_FREQ = ${glslFloat(d.continents.frequency)};
+const float CONTINENT_MASK_LOW = ${glslFloat(d.continents.maskLow)};
+const float CONTINENT_MASK_HIGH = ${glslFloat(d.continents.maskHigh)};
+const float OCEAN_FLOOR = ${glslFloat(d.continents.oceanFloor)};
+const float CONTINENTAL_PLATEAU = ${glslFloat(d.continents.continentalPlateau)};
+const float OCEAN_PAD_HEIGHT = ${glslFloat(d.oceanPadHeight)};
 const float PAD_RADIUS = ${glslFloat(d.padRadius)};
 
 int permAt(int row, int index) {
@@ -141,7 +149,16 @@ void terrainFields(vec3 p, out float height, out float mountainMask) {
     float ridge = ridgedMultifractal3(terrain, ${rows.mountains});
     float mountains = max(0.0, ridge - RIDGE_BASE) * MOUNTAIN_AMP;
     height = plains * (1.0 - mountainMask * MOUNTAIN_PLAIN_ATTENUATION) + mountains * mountainMask;
+    if (uOceanEnabled > 0.5) {
+        float continent01 = fbm3(warpedP * CONTINENT_FREQ, ${d.continents.octaves}, ${rows.continents}) * 0.5 + 0.5;
+        float continentMask = smoothstep(CONTINENT_MASK_LOW, CONTINENT_MASK_HIGH, continent01);
+        float oceanFloor = OCEAN_FLOOR + plains;
+        float continentalPlateau = CONTINENTAL_PLATEAU + height;
+        height = uOceanLevel + mix(oceanFloor, continentalPlateau, continentMask);
+        mountainMask *= continentMask;
+    }
     float padDistance = length(p - vec3(0.0, uRadius, 0.0));
-    if (padDistance < PAD_RADIUS) height *= smoothstep(0.0, PAD_RADIUS, padDistance);
+    float padHeight = uOceanEnabled > 0.5 ? OCEAN_PAD_HEIGHT : 0.0;
+    if (padDistance < PAD_RADIUS) height = mix(padHeight, height, smoothstep(0.0, PAD_RADIUS, padDistance));
 }
 `;
