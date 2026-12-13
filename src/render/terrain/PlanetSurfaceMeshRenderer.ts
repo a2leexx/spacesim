@@ -5,7 +5,12 @@ import { rotationQuat } from '../../sim/rotation';
 import { scale, sub, len, type Vec3 } from '../../sim/vec3';
 import type { TerrainHeightAtlas } from './TerrainHeightAtlas';
 import type { TerrainLeaf } from './TerrainTypes';
-import { applyOceanVertex, createTerrainGrid, terrainHeightUniform } from './TerrainVertexShader';
+import {
+    applyOceanVertex,
+    createTerrainGrid,
+    terrainHeightUniform,
+    terrainOceanFloorUniform,
+} from './TerrainVertexShader';
 
 const OCEAN_FADE_START_ALTITUDE = 50000;
 const OCEAN_FADE_END_ALTITUDE = 200000;
@@ -44,6 +49,7 @@ export class PlanetSurfaceMeshRenderer {
         if (this.mesh?.material === material) return;
         this.dispose();
         terrainHeightUniform(material).value = height;
+        terrainOceanFloorUniform(material).value = body.ocean ? body.ocean.level - 50 : -Infinity;
         material.needsUpdate = true;
         const geometry = createTerrainGrid(this.capacity);
         this.mesh = new THREE.InstancedMesh(geometry, material, this.capacity);

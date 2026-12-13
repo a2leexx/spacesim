@@ -37,6 +37,7 @@ attribute vec4 terrainTile;
 attribute vec3 terrainSlot;
 uniform sampler2D uTerrainHeight;
 uniform float uTerrainRadius;
+uniform float uOceanFloor;
 const int EDGE_LEFT = 1, EDGE_RIGHT = 2, EDGE_BOTTOM = 4, EDGE_TOP = 8;
 const int BASE_LEVEL = 0;
 const ivec2 STEP_U = ivec2(1, 0), STEP_V = ivec2(0, 1);
@@ -54,7 +55,7 @@ vec3 tileOffset(ivec2 ij, float h) {
 }
 vec3 terrainTileOffset(ivec2 ij) {
     ivec2 texel = ivec2(terrainSlot.xy) + ivec2(SLOT_BORDER) + ij;
-    float h = texelFetch(uTerrainHeight, texel, BASE_LEVEL).r;
+    float h = max(texelFetch(uTerrainHeight, texel, BASE_LEVEL).r, uOceanFloor);
     return tileOffset(ij, h);
 }
 vec3 terrainPosition(ivec2 ij) {
@@ -99,6 +100,10 @@ export function terrainHeightUniform(
     return (material.userData.terrainHeight ??= { value: null });
 }
 
+export function terrainOceanFloorUniform(material: THREE.Material): THREE.IUniform<number> {
+    return (material.userData.terrainOceanFloor ??= { value: -Infinity });
+}
+
 export function applyGpuTerrainVertex(
     shader: { uniforms: Record<string, THREE.IUniform>; vertexShader: string },
     material: THREE.Material,
@@ -106,6 +111,7 @@ export function applyGpuTerrainVertex(
 ): void {
     shader.uniforms.uTerrainHeight = terrainHeightUniform(material);
     shader.uniforms.uTerrainRadius = { value: radius };
+    shader.uniforms.uOceanFloor = terrainOceanFloorUniform(material);
     shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>\n${VERTEX_GLSL}`)
         .replace(

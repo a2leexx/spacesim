@@ -7,6 +7,7 @@ import {
     oceanOpacity,
 } from '../../src/render/terrain/PlanetSurfaceMeshRenderer';
 import { v3 } from '../../src/sim/vec3';
+import { terrainOceanFloorUniform } from '../../src/render/terrain/TerrainVertexShader';
 
 function planet(withOcean: boolean): Body {
     return {
@@ -43,6 +44,7 @@ describe('PlanetSurfaceMeshRenderer', () => {
         expect(ocean.name).toBe('Ocean');
         expect(ocean.geometry).toBe(terrain.geometry);
         expect(ocean.instanceMatrix).toBe(terrain.instanceMatrix);
+        expect(terrainOceanFloorUniform(terrain.material).value).toBe(-50);
 
         const atlas = { originOf: () => [0, 0] } as unknown as TerrainHeightAtlas;
         renderer.draw(
@@ -84,6 +86,7 @@ describe('PlanetSurfaceMeshRenderer', () => {
         const renderer = new PlanetSurfaceMeshRenderer(scene, 1);
         renderer.ensure(new THREE.MeshStandardMaterial(), new THREE.Texture(), planet(false));
         expect(meshes(scene)).toHaveLength(1);
+        expect(terrainOceanFloorUniform(meshes(scene)[0].material).value).toBe(-Infinity);
         renderer.dispose();
     });
 });
