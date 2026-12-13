@@ -3,7 +3,7 @@ import type { Body } from '../../sim/body';
 import { nodeDir } from '../../sim/planetGrid';
 import { add, scale, sub, type Vec3 } from '../../sim/vec3';
 import { TERRAIN_ATLAS_CAPACITY, TerrainHeightAtlas } from './TerrainHeightAtlas';
-import { TerrainMeshRenderer } from './TerrainMeshRenderer';
+import { PlanetSurfaceMeshRenderer } from './PlanetSurfaceMeshRenderer';
 import { TerrainTileScheduler } from './TerrainTileScheduler';
 import type { TerrainLeaf } from './TerrainTypes';
 
@@ -22,13 +22,13 @@ export class GpuTerrain {
     private failed = false;
     private overflow = false;
     private scheduler = new TerrainTileScheduler();
-    private meshRenderer: TerrainMeshRenderer;
+    private meshRenderer: PlanetSurfaceMeshRenderer;
 
     constructor(
         scene: THREE.Scene,
         private renderer: THREE.WebGLRenderer
     ) {
-        this.meshRenderer = new TerrainMeshRenderer(scene, TERRAIN_ATLAS_CAPACITY);
+        this.meshRenderer = new PlanetSurfaceMeshRenderer(scene, TERRAIN_ATLAS_CAPACITY);
     }
 
     setVisible(visible: boolean): void {
@@ -64,7 +64,7 @@ export class GpuTerrain {
         }
         this.overflow = false;
         this.atlas ??= new TerrainHeightAtlas(this.renderer, body);
-        this.meshRenderer.ensure(material, this.atlas.target.texture);
+        this.meshRenderer.ensure(material, this.atlas.target.texture, body);
 
         try {
             const display = this.scheduler.schedule(leaves, this.atlas);

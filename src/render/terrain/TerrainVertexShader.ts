@@ -41,7 +41,7 @@ const int EDGE_LEFT = 1, EDGE_RIGHT = 2, EDGE_BOTTOM = 4, EDGE_TOP = 8;
 const int BASE_LEVEL = 0;
 const ivec2 STEP_U = ivec2(1, 0), STEP_V = ivec2(0, 1);
 
-vec3 tileOffset(ivec2 ij) {
+vec3 tileOffset(ivec2 ij, float h) {
     int face = int(terrainTile.x);
     float size = terrainTile.w;
     vec3 q0 = cubePoint(face, terrainTile.yz + 0.5 * size);
@@ -50,30 +50,46 @@ vec3 tileOffset(ivec2 ij) {
     vec3 q = q0 + dq;
     float l0 = length(q0), l = length(q);
     vec3 dd = dq / l - q0 * (2.0 * dot(q0, dq) + dot(dq, dq)) / (l*l0*(l+l0));
+    return uTerrainRadius * dd + h * (q / l);
+}
+vec3 terrainTileOffset(ivec2 ij) {
     ivec2 texel = ivec2(terrainSlot.xy) + ivec2(SLOT_BORDER) + ij;
     float h = texelFetch(uTerrainHeight, texel, BASE_LEVEL).r;
-    return uTerrainRadius * dd + h * (q / l);
+    return tileOffset(ij, h);
 }
 vec3 terrainPosition(ivec2 ij) {
     int mask = int(terrainSlot.z);
     if (ij.y % 2 != 0 && ((ij.x == 0 && (mask & EDGE_LEFT) != 0) ||
                           (ij.x == GRID_STEPS && (mask & EDGE_RIGHT) != 0))) {
-        return 0.5 * (tileOffset(ij - STEP_V) + tileOffset(ij + STEP_V));
+        return 0.5 * (terrainTileOffset(ij - STEP_V) + terrainTileOffset(ij + STEP_V));
     }
     if (ij.x % 2 != 0 && ((ij.y == 0 && (mask & EDGE_BOTTOM) != 0) ||
                           (ij.y == GRID_STEPS && (mask & EDGE_TOP) != 0))) {
-        return 0.5 * (tileOffset(ij - STEP_U) + tileOffset(ij + STEP_U));
+        return 0.5 * (terrainTileOffset(ij - STEP_U) + terrainTileOffset(ij + STEP_U));
     }
-    return tileOffset(ij);
+    return terrainTileOffset(ij);
 }
 vec3 terrainDirection(vec2 ij) {
     vec2 uv = terrainTile.yz + terrainTile.w * ij / float(GRID_STEPS);
     return normalize(cubePoint(int(terrainTile.x), uv));
 }
 vec3 terrainNormal(ivec2 ij) {
-    vec3 du = tileOffset(ij + STEP_U) - tileOffset(ij - STEP_U);
-    vec3 dv = tileOffset(ij + STEP_V) - tileOffset(ij - STEP_V);
+    vec3 du = terrainTileOffset(ij + STEP_U) - terrainTileOffset(ij - STEP_U);
+    vec3 dv = terrainTileOffset(ij + STEP_V) - terrainTileOffset(ij - STEP_V);
     return normalize(cross(du, dv));
+}
+uniform float uWaterLevel;
+vec3 oceanPosition(ivec2 ij) {
+    int mask = int(terrainSlot.z);
+    if (ij.y % 2 != 0 && ((ij.x == 0 && (mask & EDGE_LEFT) != 0) ||
+                          (ij.x == GRID_STEPS && (mask & EDGE_RIGHT) != 0))) {
+        return 0.5 * (tileOffset(ij - STEP_V, uWaterLevel) + tileOffset(ij + STEP_V, uWaterLevel));
+    }
+    if (ij.x % 2 != 0 && ((ij.y == 0 && (mask & EDGE_BOTTOM) != 0) ||
+                          (ij.y == GRID_STEPS && (mask & EDGE_TOP) != 0))) {
+        return 0.5 * (tileOffset(ij - STEP_U, uWaterLevel) + tileOffset(ij + STEP_U, uWaterLevel));
+    }
+    return tileOffset(ij, uWaterLevel);
 }
 `;
 
@@ -99,6 +115,22 @@ export function applyGpuTerrainVertex(
         .replace(
             '#include <beginnormal_vertex>',
             '#include <beginnormal_vertex>\nobjectNormal = terrainNormal(ivec2(position.xy));'
+        );
+}
+
+export function applyOceanVertex(
+    shader: { uniforms: Record<string, THREE.IUniform>; vertexShader: string },
+    radius: number,
+    level: number
+): void {
+    shader.uniforms.uTerrainRadius = { value: radius };
+    shader.uniforms.uWaterLevel = { value: level };
+    shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\n${VERTEX_GLSL}`)
+        .replace('#include <begin_vertex>', 'vec3 transformed = oceanPosition(ivec2(position.xy));')
+        .replace(
+            '#include <beginnormal_vertex>',
+            '#include <beginnormal_vertex>\nobjectNormal = terrainDirection(position.xy);'
         );
 }
 

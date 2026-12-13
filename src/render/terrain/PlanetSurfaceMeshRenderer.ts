@@ -5,10 +5,12 @@ import { rotationQuat } from '../../sim/rotation';
 import { scale, sub, type Vec3 } from '../../sim/vec3';
 import type { TerrainHeightAtlas } from './TerrainHeightAtlas';
 import type { TerrainLeaf } from './TerrainTypes';
-import { createTerrainGrid, terrainHeightUniform } from './TerrainVertexShader';
+import { applyOceanVertex, createTerrainGrid, terrainHeightUniform } from './TerrainVertexShader';
 
-export class TerrainMeshRenderer {
+export class PlanetSurfaceMeshRenderer {
     private mesh: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> | undefined;
+    private ocean:
+        THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> | undefined;
     private translation = new THREE.Matrix4();
     private rotationMatrix = new THREE.Matrix4();
     private quat3 = new THREE.Quaternion();
@@ -20,22 +22,35 @@ export class TerrainMeshRenderer {
 
     setVisible(visible: boolean): void {
         if (this.mesh) this.mesh.visible = visible;
+        if (this.ocean) this.ocean.visible = visible;
     }
 
-    ensure(material: THREE.MeshStandardMaterial, height: THREE.Texture): void {
+    ensure(material: THREE.MeshStandardMaterial, height: THREE.Texture, body: Body): void {
         if (this.mesh?.material === material) return;
         this.dispose();
         terrainHeightUniform(material).value = height;
         material.needsUpdate = true;
-        this.mesh = new THREE.InstancedMesh(
-            createTerrainGrid(this.capacity),
-            material,
-            this.capacity
-        );
+        const geometry = createTerrainGrid(this.capacity);
+        this.mesh = new THREE.InstancedMesh(geometry, material, this.capacity);
         this.mesh.frustumCulled = false;
         this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         this.mesh.name = 'GPU terrain';
         this.scene.add(this.mesh);
+        if (body.ocean) {
+            const oceanMaterial = new THREE.MeshStandardMaterial({
+                color: body.ocean.color,
+                roughness: 0.28,
+                metalness: 0.05,
+            });
+            oceanMaterial.onBeforeCompile = (shader) =>
+                applyOceanVertex(shader, body.radius, body.ocean!.level);
+            this.ocean = new THREE.InstancedMesh(geometry, oceanMaterial, this.capacity);
+            this.ocean.instanceMatrix = this.mesh.instanceMatrix;
+            this.ocean.frustumCulled = false;
+            this.ocean.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+            this.ocean.name = 'Ocean';
+            this.scene.add(this.ocean);
+        }
     }
 
     draw(
@@ -76,9 +91,19 @@ export class TerrainMeshRenderer {
         mesh.instanceMatrix.needsUpdate = true;
         mesh.count = leaves.length;
         mesh.visible = true;
+        if (this.ocean) {
+            this.ocean.count = leaves.length;
+            this.ocean.visible = true;
+        }
     }
 
     dispose(): void {
+        if (this.ocean) {
+            this.scene.remove(this.ocean);
+            this.ocean.material.dispose();
+            this.ocean.dispose();
+            this.ocean = undefined;
+        }
         if (!this.mesh) return;
         this.scene.remove(this.mesh);
         this.mesh.geometry.dispose();
