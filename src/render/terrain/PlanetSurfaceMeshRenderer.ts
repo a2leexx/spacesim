@@ -2,10 +2,25 @@ import * as THREE from 'three';
 import type { Body } from '../../sim/body';
 import { nodeDir } from '../../sim/planetGrid';
 import { rotationQuat } from '../../sim/rotation';
-import { scale, sub, type Vec3 } from '../../sim/vec3';
+import { scale, sub, len, type Vec3 } from '../../sim/vec3';
 import type { TerrainHeightAtlas } from './TerrainHeightAtlas';
 import type { TerrainLeaf } from './TerrainTypes';
 import { applyOceanVertex, createTerrainGrid, terrainHeightUniform } from './TerrainVertexShader';
+
+const OCEAN_FADE_START_ALTITUDE = 50000;
+const OCEAN_FADE_END_ALTITUDE = 200000;
+
+export function oceanOpacity(altitude: number): number {
+    const t = Math.max(
+        0,
+        Math.min(
+            1,
+            (altitude - OCEAN_FADE_START_ALTITUDE) /
+                (OCEAN_FADE_END_ALTITUDE - OCEAN_FADE_START_ALTITUDE)
+        )
+    );
+    return 1 - t * t * (3 - 2 * t);
+}
 
 export class PlanetSurfaceMeshRenderer {
     private mesh: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> | undefined;
@@ -92,8 +107,17 @@ export class PlanetSurfaceMeshRenderer {
         mesh.count = leaves.length;
         mesh.visible = true;
         if (this.ocean) {
+            const opacity = oceanOpacity(len(center) - body.radius - (body.ocean?.level ?? 0));
+            const material = this.ocean.material;
+            const transparent = opacity < 1;
+            if (material.transparent !== transparent) {
+                material.transparent = transparent;
+                material.needsUpdate = true;
+            }
+            material.depthWrite = !transparent;
+            material.opacity = opacity;
             this.ocean.count = leaves.length;
-            this.ocean.visible = true;
+            this.ocean.visible = opacity > 0;
         }
     }
 

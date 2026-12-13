@@ -2,7 +2,10 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { Body } from '../../src/sim/body';
 import type { TerrainHeightAtlas } from '../../src/render/terrain/TerrainHeightAtlas';
-import { PlanetSurfaceMeshRenderer } from '../../src/render/terrain/PlanetSurfaceMeshRenderer';
+import {
+    PlanetSurfaceMeshRenderer,
+    oceanOpacity,
+} from '../../src/render/terrain/PlanetSurfaceMeshRenderer';
 import { v3 } from '../../src/sim/vec3';
 
 function planet(withOcean: boolean): Body {
@@ -20,9 +23,12 @@ function planet(withOcean: boolean): Body {
     };
 }
 
-function meshes(scene: THREE.Scene): THREE.InstancedMesh[] {
+function meshes(
+    scene: THREE.Scene
+): THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[] {
     return scene.children.filter(
-        (child): child is THREE.InstancedMesh => child instanceof THREE.InstancedMesh
+        (child): child is THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> =>
+            child instanceof THREE.InstancedMesh
     );
 }
 
@@ -50,8 +56,27 @@ describe('PlanetSurfaceMeshRenderer', () => {
         expect(terrain.count).toBe(1);
         expect(ocean.count).toBe(1);
         expect(ocean.visible).toBe(true);
+        renderer.draw(
+            [{ node: { face: 2, depth: 0, ix: 0, iz: 0 }, neighbors: [0, 0, 0, 0] }],
+            body,
+            atlas,
+            v3(0, 201000, 0),
+            v3(0, 0, 0),
+            0
+        );
+        expect(ocean.visible).toBe(false);
+        expect(ocean.material.opacity).toBe(0);
+        expect(ocean.material.transparent).toBe(true);
+        expect(ocean.material.depthWrite).toBe(false);
         renderer.dispose();
         expect(meshes(scene)).toHaveLength(0);
+    });
+
+    it('fades smoothly from surface water to the baked ocean texture', () => {
+        expect(oceanOpacity(0)).toBe(1);
+        expect(oceanOpacity(50000)).toBe(1);
+        expect(oceanOpacity(125000)).toBe(0.5);
+        expect(oceanOpacity(200000)).toBe(0);
     });
 
     it('does not create an ocean mesh for a dry body', () => {
