@@ -19,10 +19,18 @@ import { toRotating, toInertial, omegaVec } from './sim/rotation';
 import { defaultCommand, type Command } from './ui/input';
 import { computeHud, type HudValues } from './ui/hud';
 import { surfaceHeight } from './sim/terrain/TerrainField';
+import type { GameSave } from './save/gameSave';
 
 // Rapier owns the ship at x1 within a body's vicinity (velocity floating origin
 // keeps local speed small). Far cruise uses the float64 integrator (f32-safe).
 const SURFACE_ALT = 1e6;
+
+// Ship design constants. Saves carry only the pose, so these are restored from
+// code on load rather than persisted.
+const SHIP_MASS = 1000;
+const SHIP_THRUST_ACCEL = 90;
+// Cd*A/m; higher values make the atmosphere a wall below orbit speed.
+const SHIP_DRAG_COEF = 0.0005;
 
 function nextWarpStep(current: number, dir: number): number {
     let i = WARP_STEPS.indexOf(current);
@@ -54,12 +62,36 @@ export class Game {
     sasMode: 'hold' | OrbitSasMode | null = null;
     private sasTarget: Quat;
 
-    constructor(world: World) {
+    constructor(world: World, save?: GameSave) {
         this.fullWorld = world;
         this.central = world.byId.get('1a')!;
         this.rapierCentralId = this.central.id;
         this.dynWorld = this.makeDynWorld(this.central);
-        this.rapier = new RapierShip(1000);
+        this.rapier = new RapierShip(SHIP_MASS);
+
+        if (save) {
+            this.time = save.time;
+            this.ship = {
+                r: save.ship.r,
+                v: save.ship.v,
+                attitude: save.ship.attitude,
+                omega: save.ship.omega,
+                throttle: 0,
+                thrustAccel: SHIP_THRUST_ACCEL,
+                mass: SHIP_MASS,
+                dragCoef: SHIP_DRAG_COEF,
+            };
+            this.sas = save.sas;
+            this.sasMode = save.sasMode;
+            this.sasTarget = save.ship.attitude;
+            this.central = dominantBody(world, this.ship.r, this.time);
+            this.rapierCentralId = this.central.id;
+            this.dynWorld = this.makeDynWorld(this.central);
+            // Rapier is seeded on the first update, once the loaded position's
+            // dominant body and co-rotating frame are known.
+            this.rapierActive = false;
+            return;
+        }
 
         const planetPos = bodyPosition(world, this.central.id, 0);
         const planetVel = bodyVelocity(world, this.central.id, 0);
@@ -78,9 +110,9 @@ export class Game {
             attitude: quatFromAxisAngle(v3(1, 0, 0), -Math.PI / 2), // thrust (+Z) up (+Y)
             omega: v3(0, 0, 0),
             throttle: 0,
-            thrustAccel: 90,
-            mass: 1000,
-            dragCoef: 0.0005, // Cd*A/m; higher values make the atmosphere a wall below orbit speed
+            thrustAccel: SHIP_THRUST_ACCEL,
+            mass: SHIP_MASS,
+            dragCoef: SHIP_DRAG_COEF,
         };
         this.rapier.seed({ ...this.ship, r: localR, v: v3(0, 0, 0) });
         this.rapier.buildGround(this.central, localR);

@@ -6,8 +6,19 @@ import { Input } from './ui/input';
 import { Hud } from './ui/hud';
 import { TouchControls } from './ui/touch';
 import { Map3DView } from './ui/map3d';
+import { GameMenu } from './ui/GameMenu';
 import { dist } from './sim/vec3';
-import { bodyPosition } from './sim/world';
+import { bodyPosition, type World } from './sim/world';
+import { createGameSave, type GameSave, type WorldId } from './save/gameSave';
+import { readSave, writeSave, clearSave } from './save/saveStore';
+
+// Autosave cadence. Saves are only written while the engine is off, so this
+// checkpoints the last resting/idle state rather than a transient burn.
+const AUTOSAVE_SECONDS = 5;
+
+const WORLD_FACTORIES: Record<WorldId, () => World> = {
+    universe: createUniverseWorld,
+};
 
 async function boot(): Promise<void> {
     await RAPIER.init();
@@ -15,39 +26,104 @@ async function boot(): Promise<void> {
     app.innerHTML =
         '<div id="view"></div>' +
         '<pre id="hud"></pre>' +
-        '<div id="help">mouse: orbit/zoom · W/S pitch · A/D yaw · Q/E roll · Shift/Ctrl throttle · Z full · X cut · T sas · G/H pro/retro · N/B normal/anti · R/F radial out/in · &lt;/&gt; warp · M map · P physics debug · ` reset ref</div>';
+        '<div id="help">mouse: orbit/zoom · W/S pitch · A/D yaw · Q/E roll · Shift/Ctrl throttle · Z full · X cut · T sas · G/H pro/retro · N/B normal/anti · R/F radial out/in · &lt;/&gt; warp · M map · P physics debug · ` reset ref · Esc menu</div>';
 
     const scene = new SceneManager(document.querySelector<HTMLDivElement>('#view')!);
-    const game = new Game(createUniverseWorld());
     const map = new Map3DView(app, scene.mapRenderer(), scene.surfaceMaterials());
     const input = new Input();
     input.attach();
     new TouchControls(app, input);
     const hud = new Hud(document.querySelector<HTMLPreElement>('#hud')!);
 
+    let game: Game | null = null;
+    let worldId: WorldId = 'universe';
+    let paused = true;
+    let sinceSave = 0;
+
+    const saveIfIdle = (): void => {
+        if (!game || game.ship.throttle !== 0) return;
+        const save = createGameSave(worldId, game.time, game.ship, game.sas, game.sasMode);
+        writeSave(localStorage, save);
+    };
+
+    const startGame = (save?: GameSave): void => {
+        worldId = save?.world ?? 'universe';
+        game = new Game(WORLD_FACTORIES[worldId](), save);
+        paused = false;
+        sinceSave = 0;
+        menu.close();
+    };
+
+    const menu = new GameMenu({
+        onContinue: () => {
+            if (game) {
+                paused = false;
+                menu.close();
+                return;
+            }
+            const save = readSave(localStorage);
+            if (save) startGame(save);
+        },
+        onNewGame: () => {
+            clearSave(localStorage);
+            startGame();
+        },
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.code !== 'Escape') return;
+        if (menu.isOpen) {
+            if (game) {
+                paused = false;
+                menu.close();
+            }
+        } else {
+            paused = true;
+            menu.open(game !== null);
+        }
+    });
+
+    window.addEventListener('pagehide', saveIfIdle);
+
     let last = performance.now();
     const loop = (now: number): void => {
         const dt = Math.min((now - last) / 1000, 0.1);
         last = now;
-        game.command = input.consume();
-        game.update(dt);
-        scene.render(game);
+        if (game && !paused) {
+            game.command = input.consume();
+            game.update(dt);
+            scene.render(game);
 
-        const h = game.hudValues();
-        let targetLine = '';
-        if (game.target) {
-            const tp = bodyPosition(game.fullWorld, game.target.id, game.time);
-            const d = dist(game.ship.r, tp);
-            targetLine = `target: ${game.target.name}   dist: ${(d / 1.496e10).toFixed(3)} AU`;
+            const h = game.hudValues();
+            let targetLine = '';
+            if (game.target) {
+                const tp = bodyPosition(game.fullWorld, game.target.id, game.time);
+                const d = dist(game.ship.r, tp);
+                targetLine = `target: ${game.target.name}   dist: ${(d / 1.496e10).toFixed(3)} AU`;
+            }
+            hud.update(
+                h,
+                game.warp,
+                game.hudRef().name,
+                game.ship.throttle,
+                game.sasMode,
+                targetLine
+            );
+
+            map.setVisible(game.view === 'map');
+            if (game.view === 'map') map.update(game);
+
+            sinceSave += dt;
+            if (sinceSave >= AUTOSAVE_SECONDS) {
+                sinceSave = 0;
+                saveIfIdle();
+            }
         }
-        hud.update(h, game.warp, game.hudRef().name, game.ship.throttle, game.sasMode, targetLine);
-
-        map.setVisible(game.view === 'map');
-        if (game.view === 'map') map.update(game);
-
         requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
+
+    menu.open(readSave(localStorage) !== null);
 }
 
 void boot();

@@ -8,6 +8,7 @@ import { Game } from '../src/game';
 import { SHIP_HALF_HEIGHT } from '../src/physics/rapierShip';
 import { createM1World } from '../src/content/world';
 import { bodyPosition, bodyVelocity } from '../src/sim/world';
+import { createGameSave } from '../src/save/gameSave';
 import { dragAccel } from '../src/sim/atmosphere';
 import { orbitSasTarget, type OrbitSasMode } from '../src/sim/sas';
 import { omegaVec } from '../src/sim/rotation';
@@ -371,5 +372,38 @@ describe('Game', () => {
         expect(
             dot(quatRotate(g.ship.attitude, v3(0, 0, 1)), quatRotate(initial, v3(0, 0, 1)))
         ).toBeGreaterThan(0.999);
+    });
+});
+
+describe('Game save/load', () => {
+    it('restores the ship pose, epoch and SAS state', () => {
+        const g = new Game(createM1World());
+        g.time = 4321;
+        const r = R + 200e3;
+        g.ship.r = add(bodyPosition(g.fullWorld, '1a', g.time), v3(r, 0, 0));
+        g.ship.v = add(bodyVelocity(g.fullWorld, '1a', g.time), v3(0, Math.sqrt(MU / r), 0));
+        g.sas = true;
+        g.sasMode = 'prograde';
+        const save = createGameSave('universe', g.time, g.ship, g.sas, g.sasMode);
+
+        const loaded = new Game(createM1World(), save);
+        expect(loaded.time).toBe(4321);
+        expect(loaded.ship.r).toEqual(g.ship.r);
+        expect(loaded.ship.v).toEqual(g.ship.v);
+        expect(loaded.ship.attitude).toEqual(g.ship.attitude);
+        expect(loaded.ship.omega).toEqual(g.ship.omega);
+        expect(loaded.sas).toBe(true);
+        expect(loaded.sasMode).toBe('prograde');
+        expect(loaded.central.id).toBe('1a');
+    });
+
+    it('continues from a loaded pad save without falling through the surface', () => {
+        const g = new Game(createM1World());
+        const save = createGameSave('universe', g.time, g.ship, g.sas, g.sasMode);
+        const loaded = new Game(createM1World(), save);
+        const alt0 = len(sub(loaded.ship.r, bodyPosition(loaded.fullWorld, '1a', loaded.time))) - R;
+        for (let i = 0; i < 20; i++) loaded.update(0.05);
+        const alt1 = len(sub(loaded.ship.r, bodyPosition(loaded.fullWorld, '1a', loaded.time))) - R;
+        expect(Math.abs(alt1 - alt0)).toBeLessThan(1);
     });
 });
