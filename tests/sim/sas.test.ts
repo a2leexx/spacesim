@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { orbitSasTarget, type OrbitSasMode } from '../../src/sim/sas';
+import { orbitSasTarget, vectorSasTarget, type OrbitSasMode } from '../../src/sim/sas';
 import { quatRotate } from '../../src/sim/ship';
 import { norm, v3, type Vec3 } from '../../src/sim/vec3';
 
@@ -37,5 +37,34 @@ describe('orbitSasTarget', () => {
         expect(orbitSasTarget('normal', v3(1, 0, 0), v3(2, 0, 0))).toBeNull();
         expect(orbitSasTarget('prograde', v3(0, 0, 0), v3(0, 1, 0))).toBeNull();
         expect(orbitSasTarget('prograde', v3(1, 0, 0), v3(0, 0, 0))).toBeNull();
+    });
+});
+
+describe('vectorSasTarget', () => {
+    it('points +Z along the direction and preserves the reference roll plane', () => {
+        const target = vectorSasTarget(v3(0, 0, 2), v3(1, 0, 0));
+        expect(target).not.toBeNull();
+        const nose = quatRotate(target!, v3(0, 0, 1));
+        expect(nose.x).toBeCloseTo(0, 9);
+        expect(nose.y).toBeCloseTo(0, 9);
+        expect(nose.z).toBeCloseTo(1, 9);
+        const right = quatRotate(target!, v3(1, 0, 0));
+        expect(right.x).toBeCloseTo(1, 9);
+        expect(right.y).toBeCloseTo(0, 9);
+        expect(right.z).toBeCloseTo(0, 9);
+    });
+
+    it('handles a direction parallel to the reference with a valid orthogonal basis', () => {
+        const target = vectorSasTarget(v3(1, 0, 0), v3(1, 0, 0));
+        expect(target).not.toBeNull();
+        expect(Object.values(target!).every(Number.isFinite)).toBe(true);
+        const nose = quatRotate(target!, v3(0, 0, 1));
+        expect(nose.x).toBeCloseTo(1, 9);
+        expect(nose.y).toBeCloseTo(0, 9);
+        expect(nose.z).toBeCloseTo(0, 9);
+    });
+
+    it('returns null for a zero direction', () => {
+        expect(vectorSasTarget(v3(0, 0, 0), v3(1, 0, 0))).toBeNull();
     });
 });

@@ -1,9 +1,9 @@
 import type { Input } from './input';
-import type { OrbitSasMode } from '../sim/sas';
+import type { SasMode } from '../sim/sas';
 
 // Concrete SAS modes offered in the touch menu, with short labels. HOLD is the
-// plain on/off toggle (same as the T key); the rest mirror G/H/N/B/R/F.
-const SAS_MODES: { mode: OrbitSasMode | 'hold'; label: string }[] = [
+// plain on/off toggle (same as the T key); the rest mirror G/H/N/B/R/F/V.
+const SAS_MODES: { mode: SasMode; label: string }[] = [
     { mode: 'hold', label: 'HOLD' },
     { mode: 'prograde', label: 'PRO' },
     { mode: 'retrograde', label: 'RETRO' },
@@ -11,6 +11,7 @@ const SAS_MODES: { mode: OrbitSasMode | 'hold'; label: string }[] = [
     { mode: 'antinormal', label: 'ANRM' },
     { mode: 'radial-out', label: 'R+' },
     { mode: 'radial-in', label: 'R−' },
+    { mode: 'maneuver', label: 'MNV' },
 ];
 
 // Touch overlay for coarse-pointer devices. The camera is already pannable via
@@ -24,7 +25,7 @@ export class TouchControls {
     private sasButton!: HTMLButtonElement;
     private sasMenu!: HTMLDivElement;
     private sasMenuOpen = false;
-    private sasModeButtons = new Map<OrbitSasMode | 'hold', HTMLButtonElement>();
+    private sasModeButtons = new Map<SasMode, HTMLButtonElement>();
     private throttleUp = false;
     private throttleDown = false;
     private rollLeft = false;
@@ -134,7 +135,7 @@ export class TouchControls {
         document.getElementById('hud')?.classList.remove('sas-open');
     }
 
-    private chooseSas(mode: OrbitSasMode | 'hold'): void {
+    private chooseSas(mode: SasMode): void {
         if (mode === 'hold') {
             this.input.press('sas');
         } else {

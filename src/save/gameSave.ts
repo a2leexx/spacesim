@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ShipState } from '../sim/ship';
-import type { OrbitSasMode } from '../sim/sas';
+import type { SasMode } from '../sim/sas';
 
 // Bump when the saved shape changes incompatibly; older saves then fail
 // validation instead of being loaded with missing/garbage fields.
@@ -63,8 +63,9 @@ export function createGameSave(
     time: number,
     ship: ShipState,
     sas: boolean,
-    sasMode: 'hold' | OrbitSasMode | null
+    sasMode: SasMode | null
 ): GameSave {
+    const savedSasMode = sasMode === 'maneuver' ? (sas ? 'hold' : null) : sasMode;
     return {
         version: SAVE_VERSION,
         world,
@@ -76,6 +77,6 @@ export function createGameSave(
             omega: { ...ship.omega },
         },
         sas,
-        sasMode,
+        sasMode: savedSasMode,
     };
 }

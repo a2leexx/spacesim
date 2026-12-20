@@ -1,15 +1,30 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { bodyPosition, bodyVelocity } from '../sim/world';
-import { sub, norm, type Vec3 } from '../sim/vec3';
-import { elementsFromState } from '../sim/kepler';
-import { bodyOrbitPath, orbitPath, pickBody } from '../render/orbitPath';
+import { bodyPosition, type World } from '../sim/world';
+import { add, sub, type Vec3 } from '../sim/vec3';
+import {
+    bodyOrbitPath,
+    pickBody,
+    pickTrajectoryTime,
+    trajectorySampleRelativeTo,
+} from '../render/orbitPath';
 import { bodyColor } from '../render/appearance';
 import { rotationQuat } from '../sim/rotation';
 import { systemStar } from '../render/atmosphereView';
-import type { Game } from '../game';
+import { forecastCoast, type CoastForecast, type ManeuverForecast } from '../sim/maneuver';
+import type { TrajectorySample } from '../sim/integrator';
+import { ManeuverPanel, type ManeuverAxis } from './maneuverPanel';
+import type { Game, ManeuverInfo } from '../game';
 import type { Body } from '../sim/body';
 import type { SurfaceMaterialProvider } from '../render/bodiesView';
+
+const COAST_REFRESH_MS = 500;
+const AXIS_DEFS: { axis: ManeuverAxis; color: number }[] = [
+    { axis: 'prograde', color: 0x65e08a },
+    { axis: 'normal', color: 0x6bb6ff },
+    { axis: 'radial', color: 0xffb454 },
+];
+const HANDLE_HIT_PX = 26;
 
 export function createMapBodyMesh(
     body: Body,
@@ -52,6 +67,18 @@ function makeLabel(name: string): THREE.Sprite {
     return sprite;
 }
 
+interface DragState {
+    axis: ManeuverAxis;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startValue: number;
+    axisScreenX: number;
+    axisScreenY: number;
+    dvPerPx: number;
+    moved: boolean;
+}
+
 export class Map3DView {
     private renderer: THREE.WebGLRenderer;
     private scene = new THREE.Scene();
@@ -61,11 +88,23 @@ export class Map3DView {
     private orbitLines = new Map<string, THREE.Line>();
     private shipMesh: THREE.Mesh;
     private shipOrbit: THREE.Line | null = null;
+    private coastForecast: CoastForecast | null = null;
+    private coastRefId = '';
+    private coastLastRefreshMs = 0;
+    private maneuverPath: THREE.Line | null = null;
+    private maneuverForecastRef: ManeuverForecast | null = null;
+    private nodeMarker: THREE.Mesh;
+    private handlesGroup = new THREE.Group();
+    private axisLines = new Map<ManeuverAxis, THREE.Line>();
+    private handleKnobs: { axis: ManeuverAxis; sign: 1 | -1; mesh: THREE.Mesh }[] = [];
+    private panel: ManeuverPanel;
+    private drag: DragState | null = null;
+    private suppressClick = false;
     private targetRing: THREE.Mesh;
     private focusId = 'star1';
+    private resetFocusOnShow = false;
     private visible = false;
     private needsCameraReset = true;
-    private lastShipOrbitMs = 0;
     private game: Game | null = null;
     private help: HTMLDivElement;
     private sun: THREE.DirectionalLight;
@@ -115,15 +154,61 @@ export class Map3DView {
         this.targetRing.visible = false;
         this.scene.add(this.targetRing);
 
+        this.nodeMarker = new THREE.Mesh(
+            new THREE.SphereGeometry(1, 12, 8),
+            new THREE.MeshBasicMaterial({ color: 0xffdd66 })
+        );
+        this.nodeMarker.visible = false;
+        this.scene.add(this.nodeMarker);
+
+        this.scene.add(this.handlesGroup);
+        for (const def of AXIS_DEFS) {
+            const line = new THREE.Line(
+                new THREE.BufferGeometry(),
+                new THREE.LineBasicMaterial({ color: def.color })
+            );
+            this.handlesGroup.add(line);
+            this.axisLines.set(def.axis, line);
+            for (const sign of [1, -1] as const) {
+                const mesh = new THREE.Mesh(
+                    new THREE.SphereGeometry(1, 10, 8),
+                    new THREE.MeshBasicMaterial({ color: def.color })
+                );
+                this.handlesGroup.add(mesh);
+                this.handleKnobs.push({ axis: def.axis, sign, mesh });
+            }
+        }
+        this.handlesGroup.visible = false;
+
+        this.panel = new ManeuverPanel(container, {
+            adjust: (axis, delta) => {
+                if (!this.game || !this.game.maneuver || this.game.maneuverExecuting) return;
+                this.game.maneuver[axis] += delta;
+            },
+            execute: () => {
+                this.game?.executeManeuver();
+            },
+            cancel: () => {
+                this.game?.cancelManeuver();
+            },
+            remove: () => {
+                this.game?.clearManeuver();
+            },
+        });
+
         this.help = document.createElement('div');
         this.help.style.cssText =
             'position:fixed;left:12px;bottom:12px;color:#8899aa;font:12px monospace;display:none;pointer-events:none;z-index:10';
         this.help.textContent =
-            'map — drag rotate · wheel zoom · click target+ref · dblclick focus · ` auto ref · M return';
+            'map — drag rotate · wheel zoom · click body target/ref · click orbit node · drag handles Δv · dblclick focus · ` auto ref · M return';
         container.appendChild(this.help);
 
         canvas.addEventListener('click', this.onClick);
         canvas.addEventListener('dblclick', this.onDblClick);
+        canvas.addEventListener('pointerdown', this.onPointerDown, { capture: true });
+        window.addEventListener('pointermove', this.onPointerMove);
+        window.addEventListener('pointerup', this.onPointerUp);
+        window.addEventListener('pointercancel', this.onPointerUp);
         window.addEventListener('resize', this.onResize);
     }
 
@@ -143,9 +228,14 @@ export class Map3DView {
         // Otherwise wheel/gesture input drives the flight and map cameras at once.
         this.controls.enabled = v;
         this.help.style.display = v ? 'block' : 'none';
+        if (!v) {
+            this.endDrag();
+            this.panel.update(null, '');
+        }
         if (v) {
-            if (this.game) this.focusId = this.game.central.id;
+            this.resetFocusOnShow = true;
             this.needsCameraReset = true;
+            this.coastLastRefreshMs = 0;
         }
     }
 
@@ -170,20 +260,179 @@ export class Map3DView {
         obj.position.set(p.x, p.y, p.z);
     }
 
+    private disposeLine(line: THREE.Line | null): void {
+        if (!line) return;
+        this.scene.remove(line);
+        line.geometry.dispose();
+        (line.material as THREE.Material).dispose();
+    }
+
+    private buildPathLine(
+        samples: TrajectorySample[],
+        world: World,
+        refId: string,
+        color: number,
+        dashed: boolean
+    ): THREE.Line | null {
+        if (samples.length < 2) return null;
+        const pts = samples.map((s) => {
+            const q = trajectorySampleRelativeTo(world, refId, s);
+            return new THREE.Vector3(q.x, q.y, q.z);
+        });
+        const geo = new THREE.BufferGeometry().setFromPoints(pts);
+        if (dashed) {
+            const dist = this.camera.position.length();
+            const line = new THREE.Line(
+                geo,
+                new THREE.LineDashedMaterial({
+                    color,
+                    dashSize: dist * 0.01,
+                    gapSize: dist * 0.005,
+                })
+            );
+            line.computeLineDistances();
+            return line;
+        }
+        return new THREE.Line(geo, new THREE.LineBasicMaterial({ color }));
+    }
+
+    private refreshCoast(game: Game, refId: string, nowMs: number): void {
+        const refChanged = this.coastRefId !== refId;
+        if (
+            this.coastForecast &&
+            !refChanged &&
+            nowMs - this.coastLastRefreshMs < COAST_REFRESH_MS
+        ) {
+            return;
+        }
+        this.coastLastRefreshMs = nowMs;
+        this.coastRefId = refId;
+        const forecast = forecastCoast(game.fullWorld, game.ship, game.time, refId);
+        if (!forecast || forecast.samples.length < 2) {
+            this.coastForecast = null;
+            this.disposeLine(this.shipOrbit);
+            this.shipOrbit = null;
+            return;
+        }
+        this.coastForecast = forecast;
+        this.disposeLine(this.shipOrbit);
+        this.shipOrbit = this.buildPathLine(
+            forecast.samples,
+            game.fullWorld,
+            refId,
+            0x44ff88,
+            true
+        );
+        if (this.shipOrbit) this.scene.add(this.shipOrbit);
+    }
+
+    private refreshManeuverPath(info: ManeuverInfo, world: World): void {
+        const forecast = info.forecast;
+        if (this.maneuverForecastRef === forecast) return;
+        this.maneuverForecastRef = forecast;
+        this.disposeLine(this.maneuverPath);
+        this.maneuverPath = null;
+        if (forecast.burnDirection && forecast.dv > 1e-6) {
+            const afterBurnStart = forecast.samples.filter((s) => s.t >= forecast.burnStart - 1e-6);
+            this.maneuverPath = this.buildPathLine(
+                afterBurnStart,
+                world,
+                forecast.refBodyId,
+                0xffa040,
+                false
+            );
+            if (this.maneuverPath) this.scene.add(this.maneuverPath);
+        }
+        for (const def of AXIS_DEFS) {
+            const line = this.axisLines.get(def.axis)!;
+            const dir = forecast.basis[def.axis];
+            const geo = new THREE.BufferGeometry().setFromPoints([
+                new THREE.Vector3(-dir.x, -dir.y, -dir.z),
+                new THREE.Vector3(dir.x, dir.y, dir.z),
+            ]);
+            line.geometry.dispose();
+            line.geometry = geo;
+        }
+    }
+
+    private updateManeuverVisuals(
+        info: ManeuverInfo | null,
+        world: World,
+        time: number,
+        focusPos: Vec3
+    ): void {
+        if (!info) {
+            this.nodeMarker.visible = false;
+            this.handlesGroup.visible = false;
+            this.disposeLine(this.maneuverPath);
+            this.maneuverPath = null;
+            this.maneuverForecastRef = null;
+            return;
+        }
+        this.refreshManeuverPath(info, world);
+        const f = info.forecast;
+        const refRel = sub(bodyPosition(world, f.refBodyId, time), focusPos);
+        if (this.maneuverPath) {
+            this.setVec(this.maneuverPath, refRel);
+        }
+
+        const nodeLocal = sub(f.nodeWorld, bodyPosition(world, f.refBodyId, info.node.time));
+        const nodePos = add(refRel, nodeLocal);
+        const nodeDist = this.camera.position.distanceTo(
+            new THREE.Vector3(nodePos.x, nodePos.y, nodePos.z)
+        );
+        const scale = Math.max(nodeDist, 1);
+        const handleLength = scale * 0.045;
+        const markerScale = scale * 0.012;
+        const knobScale = scale * 0.009;
+
+        this.nodeMarker.visible = true;
+        this.setVec(this.nodeMarker, nodePos);
+        this.nodeMarker.scale.setScalar(markerScale);
+
+        this.handlesGroup.visible = !info.executing;
+        for (const def of AXIS_DEFS) {
+            const line = this.axisLines.get(def.axis)!;
+            line.visible = !info.executing;
+            this.setVec(line, nodePos);
+            line.scale.setScalar(handleLength);
+        }
+        for (const knob of this.handleKnobs) {
+            const dir = f.basis[knob.axis];
+            const p = {
+                x: nodePos.x + dir.x * handleLength * knob.sign,
+                y: nodePos.y + dir.y * handleLength * knob.sign,
+                z: nodePos.z + dir.z * handleLength * knob.sign,
+            };
+            knob.mesh.visible = !info.executing;
+            this.setVec(knob.mesh, p);
+            knob.mesh.scale.setScalar(knobScale);
+        }
+    }
+
     update(game: Game): void {
         this.game = game;
+        if (this.resetFocusOnShow) {
+            this.focusId = game.central.id;
+            this.resetFocusOnShow = false;
+        }
         const world = game.fullWorld;
         const focus = world.byId.get(this.focusId)!;
         const focusPos = bodyPosition(world, focus.id, game.time);
 
         const star = systemStar(world, focus);
         const starPos = bodyPosition(world, star.id, game.time);
-        const toStar = norm(sub(starPos, focusPos));
-        this.sun.position.set(toStar.x * 1e7, toStar.y * 1e7, toStar.z * 1e7);
+        const toStar = sub(starPos, focusPos);
+        const toStarLen = Math.hypot(toStar.x, toStar.y, toStar.z) || 1;
+        this.sun.position.set(
+            (toStar.x / toStarLen) * 1e7,
+            (toStar.y / toStarLen) * 1e7,
+            (toStar.z / toStarLen) * 1e7
+        );
         this.sun.target.position.set(0, 0, 0);
 
         if (this.needsCameraReset) {
-            const dir = norm({ x: 0.6, y: 0.8, z: 0.4 });
+            const dir = { x: 0.6, y: 0.8, z: 0.4 };
             const d = Math.max(focus.radius * 12, 1e6);
             this.camera.position.set(dir.x * d, dir.y * d, dir.z * d);
             this.controls.target.set(0, 0, 0);
@@ -246,43 +495,18 @@ export class Map3DView {
         );
         this.shipMesh.scale.setScalar(shipDist * 0.008);
 
-        // Ship osculating orbit vs HUD reference
-        if (performance.now() - this.lastShipOrbitMs > 500 || !this.shipOrbit) {
-            this.lastShipOrbitMs = performance.now();
-            const ref = game.hudRef();
-            const refPos = bodyPosition(world, ref.id, game.time);
-            const refVel = bodyVelocity(world, ref.id, game.time);
-            const el = elementsFromState(
-                sub(game.ship.r, refPos),
-                sub(game.ship.v, refVel),
-                ref.mu
-            );
-            const pts = orbitPath(el, 256);
-            if (this.shipOrbit) {
-                this.scene.remove(this.shipOrbit);
-                this.shipOrbit.geometry.dispose();
-                (this.shipOrbit.material as THREE.Material).dispose();
-                this.shipOrbit = null;
-            }
-            if (pts.length > 1) {
-                const geo = new THREE.BufferGeometry().setFromPoints(
-                    pts.map((q) => new THREE.Vector3(q.x, q.y, q.z))
-                );
-                const mat = new THREE.LineDashedMaterial({
-                    color: 0x44ff88,
-                    dashSize: dist * 0.01,
-                    gapSize: dist * 0.005,
-                });
-                this.shipOrbit = new THREE.Line(geo, mat);
-                this.shipOrbit.computeLineDistances();
-                this.scene.add(this.shipOrbit);
-            }
-        }
+        // Numeric coast trajectory relative to HUD reference.
+        const ref = game.hudRef();
+        const refRel = sub(bodyPosition(world, ref.id, game.time), focusPos);
+        this.refreshCoast(game, ref.id, performance.now());
         if (this.shipOrbit) {
-            const ref = game.hudRef();
-            const refRel = sub(bodyPosition(world, ref.id, game.time), focusPos);
             this.setVec(this.shipOrbit, refRel);
         }
+
+        // Maneuver forecast overlay, node marker and handles.
+        const info = game.maneuverInfo();
+        this.updateManeuverVisuals(info, world, game.time, focusPos);
+        this.panel.update(info, ref.name);
 
         // Target ring
         if (game.target) {
@@ -316,13 +540,48 @@ export class Map3DView {
         return out;
     }
 
+    private pickCoastTime(clickX: number, clickY: number): number | null {
+        if (!this.game || !this.coastForecast) return null;
+        const game = this.game;
+        const world = game.fullWorld;
+        const focusPos = bodyPosition(world, this.focusId, game.time);
+        const refRel = sub(bodyPosition(world, this.coastRefId, game.time), focusPos);
+        const points: { x: number; y: number; t: number }[] = [];
+        for (const s of this.coastForecast.samples) {
+            const p = add(refRel, trajectorySampleRelativeTo(world, this.coastRefId, s));
+            const v = new THREE.Vector3(p.x, p.y, p.z).project(this.camera);
+            if (v.z < -1 || v.z > 1) continue;
+            points.push({
+                x: ((v.x + 1) / 2) * window.innerWidth,
+                y: ((1 - v.y) / 2) * window.innerHeight,
+                t: s.t,
+            });
+        }
+        return pickTrajectoryTime(points, clickX, clickY);
+    }
+
     private onClick = (e: MouseEvent): void => {
         if (!this.visible || !this.game) return;
+        if (this.suppressClick) {
+            this.suppressClick = false;
+            return;
+        }
         const hit = pickBody(this.screenPoints(), e.clientX, e.clientY);
         if (hit) {
             this.game.target = hit;
             this.game.refBody = hit;
+            return;
         }
+        if (this.game.maneuverExecuting) return;
+        const t = this.pickCoastTime(e.clientX, e.clientY);
+        if (t === null || t <= this.game.time) return;
+        this.game.maneuver = {
+            refBodyId: this.game.hudRef().id,
+            time: t,
+            prograde: 0,
+            normal: 0,
+            radial: 0,
+        };
     };
 
     private onDblClick = (e: MouseEvent): void => {
@@ -333,10 +592,126 @@ export class Map3DView {
         }
     };
 
+    private projectPoint(p: Vec3): { x: number; y: number } {
+        const v = new THREE.Vector3(p.x, p.y, p.z).project(this.camera);
+        return {
+            x: ((v.x + 1) / 2) * window.innerWidth,
+            y: ((1 - v.y) / 2) * window.innerHeight,
+        };
+    }
+
+    private onPointerDown = (e: PointerEvent): void => {
+        if (!this.visible || !this.game || e.button !== 0) return;
+        const maneuver = this.game.maneuver;
+        if (!maneuver || this.game.maneuverExecuting) return;
+        const info = this.game.maneuverInfo();
+        if (!info) return;
+        const game = this.game;
+        const world = game.fullWorld;
+        const focusPos = bodyPosition(world, this.focusId, game.time);
+        const f = info.forecast;
+        const refRel = sub(bodyPosition(world, f.refBodyId, game.time), focusPos);
+        const nodePos = add(
+            refRel,
+            sub(f.nodeWorld, bodyPosition(world, f.refBodyId, info.node.time))
+        );
+        const nodeDist = this.camera.position.distanceTo(
+            new THREE.Vector3(nodePos.x, nodePos.y, nodePos.z)
+        );
+        const scale = Math.max(nodeDist, 1);
+        const handleLength = scale * 0.045;
+        const nodeScreen = this.projectPoint(nodePos);
+
+        let best: { axis: ManeuverAxis; dist: number } | null = null;
+        for (const def of AXIS_DEFS) {
+            const dir = f.basis[def.axis];
+            for (const sign of [1, -1] as const) {
+                const p = {
+                    x: nodePos.x + dir.x * handleLength * sign,
+                    y: nodePos.y + dir.y * handleLength * sign,
+                    z: nodePos.z + dir.z * handleLength * sign,
+                };
+                const sp = this.projectPoint(p);
+                const d = Math.hypot(sp.x - e.clientX, sp.y - e.clientY);
+                if (d <= HANDLE_HIT_PX && (!best || d < best.dist)) {
+                    best = { axis: def.axis, dist: d };
+                }
+            }
+        }
+        if (!best) return;
+
+        const dir = f.basis[best.axis];
+        const tipRel = {
+            x: nodePos.x + dir.x * handleLength,
+            y: nodePos.y + dir.y * handleLength,
+            z: nodePos.z + dir.z * handleLength,
+        };
+        const tipScreen = this.projectPoint(tipRel);
+        const dx = tipScreen.x - nodeScreen.x;
+        const dy = tipScreen.y - nodeScreen.y;
+        const pxLen = Math.hypot(dx, dy);
+        if (pxLen < 1e-3) return;
+        const axisScreenX = dx / pxLen;
+        const axisScreenY = dy / pxLen;
+        const dvPerPx = 500 / Math.max(20, pxLen);
+
+        this.drag = {
+            axis: best.axis,
+            pointerId: e.pointerId,
+            startX: e.clientX,
+            startY: e.clientY,
+            startValue: maneuver[best.axis],
+            axisScreenX,
+            axisScreenY,
+            dvPerPx,
+            moved: false,
+        };
+        this.suppressClick = false;
+        this.controls.enabled = false;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        e.stopPropagation();
+    };
+
+    private onPointerMove = (e: PointerEvent): void => {
+        if (!this.drag || e.pointerId !== this.drag.pointerId) return;
+        const dx = e.clientX - this.drag.startX;
+        const dy = e.clientY - this.drag.startY;
+        if (Math.hypot(dx, dy) > 4) this.drag.moved = true;
+        const game = this.game;
+        if (!game || !game.maneuver || game.maneuverExecuting) return;
+        const along = dx * this.drag.axisScreenX + dy * this.drag.axisScreenY;
+        game.maneuver[this.drag.axis] = Math.round(
+            this.drag.startValue + along * this.drag.dvPerPx
+        );
+    };
+
+    private onPointerUp = (e: PointerEvent): void => {
+        if (!this.drag || e.pointerId !== this.drag.pointerId) return;
+        this.endDrag();
+        // A handle tap or drag also emits a click on the shared canvas; swallow it.
+        this.suppressClick = true;
+        window.setTimeout(() => {
+            this.suppressClick = false;
+        }, 0);
+    };
+
+    private endDrag(): void {
+        if (!this.drag) return;
+        this.drag = null;
+        this.controls.enabled = this.visible;
+    }
+
     dispose(): void {
         this.controls.dispose();
         this.renderer.domElement.removeEventListener('click', this.onClick);
         this.renderer.domElement.removeEventListener('dblclick', this.onDblClick);
+        this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown, {
+            capture: true,
+        });
+        window.removeEventListener('pointermove', this.onPointerMove);
+        window.removeEventListener('pointerup', this.onPointerUp);
+        window.removeEventListener('pointercancel', this.onPointerUp);
         for (const v of this.visuals.values()) {
             v.marker.geometry.dispose();
             (v.marker.material as THREE.Material).dispose();
@@ -352,10 +727,19 @@ export class Map3DView {
         (this.shipMesh.material as THREE.Material).dispose();
         this.targetRing.geometry.dispose();
         (this.targetRing.material as THREE.Material).dispose();
-        if (this.shipOrbit) {
-            this.shipOrbit.geometry.dispose();
-            (this.shipOrbit.material as THREE.Material).dispose();
+        this.nodeMarker.geometry.dispose();
+        (this.nodeMarker.material as THREE.Material).dispose();
+        for (const line of this.axisLines.values()) {
+            line.geometry.dispose();
+            (line.material as THREE.Material).dispose();
         }
+        for (const knob of this.handleKnobs) {
+            knob.mesh.geometry.dispose();
+            (knob.mesh.material as THREE.Material).dispose();
+        }
+        this.disposeLine(this.shipOrbit);
+        this.disposeLine(this.maneuverPath);
+        this.panel.dispose();
         this.help.remove();
         window.removeEventListener('resize', this.onResize);
     }

@@ -3,7 +3,7 @@ import { Game } from './game';
 import { createUniverseWorld } from './content/world';
 import { SceneManager } from './render/scene';
 import { Input } from './ui/input';
-import { Hud } from './ui/hud';
+import { Hud, fmt, fmtTime } from './ui/hud';
 import { TouchControls } from './ui/touch';
 import { Map3DView } from './ui/map3d';
 import { GameMenu } from './ui/GameMenu';
@@ -26,7 +26,7 @@ async function boot(): Promise<void> {
     app.innerHTML =
         '<div id="view"></div>' +
         '<pre id="hud"></pre>' +
-        '<div id="help">mouse: orbit/zoom · W/S pitch · A/D yaw · Q/E roll · Shift/Ctrl throttle · Z full · X cut · T sas · G/H pro/retro · N/B normal/anti · R/F radial out/in · &lt;/&gt; warp · M map · P physics debug · ` reset ref · Esc menu</div>';
+        '<div id="help">mouse: orbit/zoom · W/S pitch · A/D yaw · Q/E roll · Shift/Ctrl throttle · Z full · X cut · T sas · G/H pro/retro · N/B normal/anti · R/F radial out/in · V maneuver · &lt;/&gt; warp · M map · P physics debug · ` reset ref · Esc menu</div>';
 
     const scene = new SceneManager(document.querySelector<HTMLDivElement>('#view')!);
     const map = new Map3DView(app, scene.mapRenderer(), scene.surfaceMaterials());
@@ -101,13 +101,33 @@ async function boot(): Promise<void> {
                 const d = dist(game.ship.r, tp);
                 targetLine = `target: ${game.target.name}   dist: ${(d / 1.496e10).toFixed(3)} AU`;
             }
+            let maneuverLine = '';
+            const mi = game.maneuverInfo();
+            if (mi) {
+                if (mi.executing) {
+                    const phase =
+                        mi.phase === 'warping'
+                            ? 'WARP'
+                            : mi.phase === 'aligning'
+                              ? 'ALIGN'
+                              : 'BURN';
+                    maneuverLine = `mnv: ${phase}   T− ${fmtTime(mi.timeToNode)}   left: ${fmt(
+                        mi.remainingDv
+                    )}`;
+                } else {
+                    maneuverLine = `mnv: dv ${fmt(mi.forecast.dv)}   T− ${fmtTime(
+                        mi.timeToNode
+                    )}   [Execute in map]`;
+                }
+            }
             hud.update(
                 h,
                 game.warp,
                 game.hudRef().name,
                 game.ship.throttle,
                 game.sasMode,
-                targetLine
+                targetLine,
+                maneuverLine
             );
 
             map.setVisible(game.view === 'map');

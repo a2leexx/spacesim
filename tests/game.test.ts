@@ -373,6 +373,102 @@ describe('Game', () => {
             dot(quatRotate(g.ship.attitude, v3(0, 0, 1)), quatRotate(initial, v3(0, 0, 1)))
         ).toBeGreaterThan(0.999);
     });
+
+    it('predicts a maneuver node and aligns SAS to its burn vector', () => {
+        const g = new Game(createM1World());
+        setOrbit(g, 2e6);
+        g.maneuver = { refBodyId: '1a', time: 120, prograde: 100, normal: 0, radial: 0 };
+        g.command.sasMode = 'maneuver';
+        g.update(1 / 60);
+        const info = g.maneuverInfo();
+        expect(info).not.toBeNull();
+        expect(info!.forecast.valid).toBe(true);
+        expect(info!.forecast.dv).toBeCloseTo(100, 3);
+        const direction = info!.forecast.burnDirection!;
+        expect(len(direction)).toBeCloseTo(1, 6);
+
+        for (let i = 0; i < 180; i++) g.update(1 / 60);
+        const nose = quatRotate(g.ship.attitude, v3(0, 0, 1));
+        const current = g.maneuverInfo()!;
+        expect(dot(nose, current.forecast.burnDirection!)).toBeGreaterThan(0.999);
+        expect(g.sasMode).toBe('maneuver');
+    });
+
+    it('executes a maneuver with auto-warp, alignment and finite burn', () => {
+        const g = new Game(createM1World());
+        setOrbit(g, 2e6);
+        g.update(1 / 60);
+        const speedBefore = len(sub(g.ship.v, bodyVelocity(g.fullWorld, '1a', g.time)));
+        g.maneuver = { refBodyId: '1a', time: g.time + 120, prograde: 100, normal: 0, radial: 0 };
+        g.update(1 / 60);
+        expect(g.maneuverInfo()).not.toBeNull();
+        expect(g.executeManeuver()).toBe(true);
+        expect(g.maneuverExecuting).toBe(true);
+        expect(g.sas).toBe(true);
+        expect(g.sasMode).toBe('maneuver');
+
+        let sawWarping = false;
+        let sawBurning = false;
+        let maxBurned = 0;
+        let completed = false;
+        for (let i = 0; i < 2000; i++) {
+            g.update(1 / 60);
+            const info = g.maneuverInfo();
+            if (info) {
+                if (info.phase === 'warping') sawWarping = true;
+                if (info.phase === 'burning') {
+                    sawBurning = true;
+                    maxBurned = Math.max(maxBurned, info.burnedDv);
+                }
+            } else if (!g.maneuverExecuting) {
+                completed = true;
+                break;
+            }
+        }
+        expect(completed).toBe(true);
+        expect(sawWarping).toBe(true);
+        expect(sawBurning).toBe(true);
+        expect(maxBurned).toBeGreaterThan(50);
+        expect(g.maneuver).toBeNull();
+        expect(g.maneuverExecuting).toBe(false);
+        expect(g.ship.throttle).toBe(0);
+        expect(g.requestedWarp).toBe(1);
+        expect(g.sasMode).toBe('hold');
+        const planetVel = bodyVelocity(g.fullWorld, '1a', g.time);
+        const speedAfter = len(sub(g.ship.v, planetVel));
+        expect(speedAfter - speedBefore).toBeGreaterThan(50);
+        expect(speedAfter - speedBefore).toBeLessThan(160);
+    });
+
+    it('cancels execution on manual input and clears the node on reference change', () => {
+        const g = new Game(createM1World());
+        setOrbit(g, 2e6);
+        g.maneuver = { refBodyId: '1a', time: 120, prograde: 100, normal: 0, radial: 0 };
+        g.update(1 / 60);
+        expect(g.executeManeuver()).toBe(true);
+        g.command.pitch = 1;
+        g.update(1 / 60);
+        expect(g.maneuverExecuting).toBe(false);
+        expect(g.maneuver).not.toBeNull();
+        expect(g.ship.throttle).toBe(0);
+        expect(g.requestedWarp).toBe(1);
+        g.command.pitch = 0;
+
+        expect(g.executeManeuver()).toBe(true);
+        g.refBody = g.fullWorld.byId.get('star1')!;
+        g.update(1 / 60);
+        expect(g.maneuver).toBeNull();
+        expect(g.maneuverExecuting).toBe(false);
+        expect(g.sasMode).toBe('hold');
+    });
+
+    it('drops a maneuver node once its time passes without execution', () => {
+        const g = new Game(createM1World());
+        setOrbit(g, 2e6);
+        g.maneuver = { refBodyId: '1a', time: 0.01, prograde: 10, normal: 0, radial: 0 };
+        g.update(0.1);
+        expect(g.maneuver).toBeNull();
+    });
 });
 
 describe('Game save/load', () => {

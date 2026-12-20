@@ -1,4 +1,4 @@
-import { v3, add, sub, len, scale, cross, type Vec3 } from './sim/vec3';
+import { v3, add, sub, len, scale, cross, dot, type Vec3 } from './sim/vec3';
 import { createWorld, bodyPosition, bodyVelocity, dominantBody, type World } from './sim/world';
 import { accelerationAt } from './sim/gravity';
 import { dragAccel } from './sim/atmosphere';
@@ -8,11 +8,18 @@ import {
     integrateAttitude,
     integrateOmega,
     quatFromAxisAngle,
+    quatRotate,
     type Quat,
     type ShipState,
 } from './sim/ship';
 import { sasTorque, RCS_TORQUE, SHIP_INERTIA } from './sim/rcs';
-import { orbitSasTarget, type OrbitSasMode } from './sim/sas';
+import { orbitSasTarget, vectorSasTarget, type SasMode } from './sim/sas';
+import {
+    arrivalWarpStep,
+    forecastManeuver,
+    type ManeuverForecast,
+    type ManeuverNode,
+} from './sim/maneuver';
 import type { Body } from './sim/body';
 import { RapierShip, SHIP_HALF_HEIGHT } from './physics/rapierShip';
 import { toRotating, toInertial, omegaVec } from './sim/rotation';
@@ -24,6 +31,10 @@ import type { GameSave } from './save/gameSave';
 // Rapier owns the ship at x1 within a body's vicinity (velocity floating origin
 // keeps local speed small). Far cruise uses the float64 integrator (f32-safe).
 const SURFACE_ALT = 1e6;
+const FORECAST_INTERVAL = 0.25;
+const ALIGN_DOT = 0.9998;
+const ALIGN_OMEGA = 0.05;
+const ZERO_DV = 1e-6;
 
 // Ship design constants. Saves carry only the pose, so these are restored from
 // code on load rather than persisted.
@@ -31,6 +42,31 @@ const SHIP_MASS = 1000;
 const SHIP_THRUST_ACCEL = 90;
 // Cd*A/m; higher values make the atmosphere a wall below orbit speed.
 const SHIP_DRAG_COEF = 0.0005;
+
+export type ManeuverPhase = 'planning' | 'warping' | 'aligning' | 'burning';
+
+export interface ManeuverInfo {
+    node: ManeuverNode;
+    forecast: ManeuverForecast;
+    executing: boolean;
+    phase: ManeuverPhase;
+    burnedDv: number;
+    remainingDv: number;
+    timeToNode: number;
+    timeToBurnStart: number;
+    predictedApoapsis: number;
+    predictedPeriapsis: number;
+}
+
+interface ActiveBurn {
+    direction: Vec3;
+    reference: Vec3;
+    dv: number;
+    duration: number;
+    burnStart: number;
+    burnEnd: number;
+    signature: string;
+}
 
 function nextWarpStep(current: number, dir: number): number {
     let i = WARP_STEPS.indexOf(current);
@@ -59,8 +95,16 @@ export class Game {
     target: Body | null = null;
     refBody: Body | null = null;
     sas = false;
-    sasMode: 'hold' | OrbitSasMode | null = null;
+    sasMode: SasMode | null = null;
+    maneuver: ManeuverNode | null = null;
+    maneuverExecuting = false;
     private sasTarget: Quat;
+    private burnedDv = 0;
+    private forecast: ManeuverForecast | null = null;
+    private forecastSignature = '';
+    private forecastAge = 0;
+    private autopilotPhase: ManeuverPhase = 'planning';
+    private activeBurn: ActiveBurn | null = null;
 
     constructor(world: World, save?: GameSave) {
         this.fullWorld = world;
@@ -124,8 +168,156 @@ export class Game {
         return createWorld([{ ...b, parent: null, orbit: null, position: v3(0, 0, 0) }]);
     }
 
+    private nodeSignature(node: ManeuverNode): string {
+        return `${node.refBodyId}|${node.time}|${node.prograde}|${node.normal}|${node.radial}`;
+    }
+
+    private refreshForecast(force = false): void {
+        if (!this.maneuver) {
+            this.forecast = null;
+            this.forecastSignature = '';
+            return;
+        }
+        if (this.maneuverExecuting && !force) return;
+        const sig = this.nodeSignature(this.maneuver);
+        if (
+            !force &&
+            this.forecast &&
+            sig === this.forecastSignature &&
+            this.forecastAge < FORECAST_INTERVAL
+        ) {
+            return;
+        }
+        this.forecastAge = 0;
+        this.forecastSignature = sig;
+        this.forecast = forecastManeuver(this.fullWorld, this.ship, this.time, this.maneuver);
+    }
+
+    executeManeuver(): boolean {
+        if (!this.maneuver || this.maneuverExecuting) return false;
+        if (this.maneuver.refBodyId !== this.hudRef().id) {
+            this.clearManeuver();
+            return false;
+        }
+        this.refreshForecast(true);
+        const f = this.forecast;
+        if (!f || !f.valid || !f.burnDirection || !(f.dv > ZERO_DV)) return false;
+        this.activeBurn = {
+            direction: f.burnDirection,
+            reference: f.burnReference,
+            dv: f.dv,
+            duration: f.burnDuration,
+            burnStart: f.burnStart,
+            burnEnd: f.burnEnd,
+            signature: this.nodeSignature(this.maneuver),
+        };
+        this.burnedDv = 0;
+        this.maneuverExecuting = true;
+        this.autopilotPhase = this.time < f.burnStart ? 'warping' : 'aligning';
+        this.sas = true;
+        this.sasMode = 'maneuver';
+        this.ship.throttle = 0;
+        this.requestedWarp = 1;
+        return true;
+    }
+
+    cancelManeuver(): void {
+        if (!this.maneuverExecuting) return;
+        this.maneuverExecuting = false;
+        this.activeBurn = null;
+        this.burnedDv = 0;
+        this.ship.throttle = 0;
+        this.requestedWarp = 1;
+        this.autopilotPhase = 'planning';
+        this.forecastAge = FORECAST_INTERVAL;
+    }
+
+    clearManeuver(): void {
+        const wasExecuting = this.maneuverExecuting;
+        this.maneuver = null;
+        this.maneuverExecuting = false;
+        this.activeBurn = null;
+        this.burnedDv = 0;
+        this.forecast = null;
+        this.forecastSignature = '';
+        this.forecastAge = 0;
+        this.autopilotPhase = 'planning';
+        if (wasExecuting) {
+            this.ship.throttle = 0;
+            this.requestedWarp = 1;
+        }
+        if (this.sas && this.sasMode === 'maneuver') {
+            this.sasMode = 'hold';
+            this.sasTarget = this.ship.attitude;
+        }
+    }
+
+    private isAlignedForBurn(direction: Vec3): boolean {
+        const nose = quatRotate(this.ship.attitude, v3(0, 0, 1));
+        if (dot(nose, direction) <= ALIGN_DOT) return false;
+        // omega is body-frame; body x/y rotate the thrust axis, z is roll.
+        return Math.hypot(this.ship.omega.x, this.ship.omega.y) < ALIGN_OMEGA;
+    }
+
+    private finishManeuver(): void {
+        this.maneuver = null;
+        this.maneuverExecuting = false;
+        this.activeBurn = null;
+        this.burnedDv = 0;
+        this.forecast = null;
+        this.forecastSignature = '';
+        this.forecastAge = 0;
+        this.autopilotPhase = 'planning';
+        this.ship.throttle = 0;
+        this.requestedWarp = 1;
+        if (this.sas) {
+            this.sasMode = 'hold';
+            this.sasTarget = this.ship.attitude;
+        } else {
+            this.sasMode = null;
+        }
+    }
+
+    maneuverInfo(): ManeuverInfo | null {
+        if (!this.maneuver || !this.forecast || !this.forecast.valid) return null;
+        const active = this.activeBurn;
+        const ref = this.fullWorld.byId.get(this.forecast.refBodyId);
+        const el = this.forecast.postElements;
+        let predictedApoapsis = Infinity;
+        let predictedPeriapsis = -Infinity;
+        if (ref && el) {
+            predictedApoapsis = el.e < 1 ? el.a * (1 + el.e) - ref.radius : Infinity;
+            predictedPeriapsis = el.a * (1 - el.e) - ref.radius;
+        }
+        return {
+            node: { ...this.maneuver },
+            forecast: this.forecast,
+            executing: this.maneuverExecuting,
+            phase: this.autopilotPhase,
+            burnedDv: this.burnedDv,
+            remainingDv: active ? Math.max(0, active.dv - this.burnedDv) : this.forecast.dv,
+            timeToNode: this.maneuver.time - this.time,
+            timeToBurnStart: (active ? active.burnStart : this.forecast.burnStart) - this.time,
+            predictedApoapsis,
+            predictedPeriapsis,
+        };
+    }
+
     update(dtReal: number): void {
         const cmd = this.command;
+        const manual = cmd.pitch !== 0 || cmd.yaw !== 0 || cmd.roll !== 0;
+        const manualControl =
+            manual ||
+            cmd.throttleUp ||
+            cmd.throttleDown ||
+            cmd.fullThrottle ||
+            cmd.cut ||
+            cmd.warp !== 0 ||
+            cmd.sasToggle ||
+            cmd.sasMode !== null ||
+            cmd.resetRef;
+        if (this.maneuverExecuting && manualControl) this.cancelManeuver();
+
         if (cmd.throttleUp) this.ship.throttle = Math.min(1, this.ship.throttle + dtReal);
         if (cmd.throttleDown) this.ship.throttle = Math.max(0, this.ship.throttle - dtReal);
         if (cmd.fullThrottle) this.ship.throttle = 1;
@@ -155,17 +347,91 @@ export class Game {
         this.central = dom;
         const planetPos = bodyPosition(this.fullWorld, dom.id, this.time);
         const planetVel = bodyVelocity(this.fullWorld, dom.id, this.time);
-        if (this.sas && this.sasMode !== 'hold') {
-            const sasRef = this.target ?? dom;
-            const target = orbitSasTarget(
-                this.sasMode!,
-                sub(this.ship.r, bodyPosition(this.fullWorld, sasRef.id, this.time)),
-                sub(this.ship.v, bodyVelocity(this.fullWorld, sasRef.id, this.time))
-            );
-            if (target) this.sasTarget = target;
+        const alt = len(sub(this.ship.r, planetPos)) - dom.radius;
+
+        const hudRef = this.hudRef();
+        if (this.maneuver) {
+            if (this.maneuver.refBodyId !== hudRef.id) {
+                this.clearManeuver();
+            } else if (!this.maneuverExecuting && this.maneuver.time < this.time) {
+                this.clearManeuver();
+            } else if (
+                this.maneuverExecuting &&
+                this.activeBurn &&
+                this.nodeSignature(this.maneuver) !== this.activeBurn.signature
+            ) {
+                this.cancelManeuver();
+            }
+        } else if (this.maneuverExecuting || this.forecast) {
+            this.clearManeuver();
         }
 
-        const manual = cmd.pitch !== 0 || cmd.yaw !== 0 || cmd.roll !== 0;
+        if (this.maneuver) {
+            this.forecastAge += dtReal;
+            this.refreshForecast();
+            if (!this.maneuverExecuting && (!this.forecast || !this.forecast.valid)) {
+                this.clearManeuver();
+            }
+        }
+
+        if (this.maneuverExecuting && this.activeBurn) {
+            const a = this.activeBurn;
+            this.sas = true;
+            this.sasMode = 'maneuver';
+            const aligned = this.isAlignedForBurn(a.direction);
+            if (this.time < a.burnStart) {
+                if (!aligned) {
+                    // Attitude dynamics run on real time, so slewing during warp
+                    // would not finish before the node; align before accelerating.
+                    this.autopilotPhase = 'aligning';
+                    this.ship.throttle = 0;
+                    this.requestedWarp = 1;
+                } else {
+                    this.autopilotPhase = 'warping';
+                    this.ship.throttle = 0;
+                    this.requestedWarp = arrivalWarpStep(a.burnStart - this.time, dtReal, alt);
+                }
+            } else {
+                this.requestedWarp = 1;
+                const remaining = a.dv - this.burnedDv;
+                if (remaining <= 0) {
+                    this.finishManeuver();
+                } else if (!aligned) {
+                    this.autopilotPhase = 'aligning';
+                    this.ship.throttle = 0;
+                } else {
+                    this.autopilotPhase = 'burning';
+                    this.ship.throttle =
+                        dtReal > 0 ? Math.min(1, remaining / (this.ship.thrustAccel * dtReal)) : 0;
+                }
+            }
+        }
+
+        if (this.sas && this.sasMode) {
+            if (this.sasMode === 'maneuver') {
+                const dir =
+                    this.maneuverExecuting && this.activeBurn
+                        ? this.activeBurn.direction
+                        : (this.forecast?.burnDirection ?? null);
+                const reference =
+                    this.maneuverExecuting && this.activeBurn
+                        ? this.activeBurn.reference
+                        : (this.forecast?.burnReference ?? v3(0, 0, 1));
+                if (dir) {
+                    const target = vectorSasTarget(dir, reference);
+                    if (target) this.sasTarget = target;
+                }
+            } else if (this.sasMode !== 'hold') {
+                const sasRef = this.target ?? dom;
+                const target = orbitSasTarget(
+                    this.sasMode,
+                    sub(this.ship.r, bodyPosition(this.fullWorld, sasRef.id, this.time)),
+                    sub(this.ship.v, bodyVelocity(this.fullWorld, sasRef.id, this.time))
+                );
+                if (target) this.sasTarget = target;
+            }
+        }
+
         let torqueBody: Vec3;
         if (manual) {
             torqueBody = v3(
@@ -179,7 +445,9 @@ export class Game {
         } else {
             torqueBody = v3(0, 0, 0);
         }
-        const alt = len(sub(this.ship.r, planetPos)) - dom.radius;
+        const burningNow =
+            this.maneuverExecuting && this.autopilotPhase === 'burning' && this.ship.throttle > 0;
+        const appliedThrottle = this.ship.throttle;
         const underThrust = this.ship.throttle > 0;
         const warp = clampWarp(this.requestedWarp, alt, underThrust);
         const useRapier = warp === 1 && dom.kind !== 'star' && alt < SURFACE_ALT;
@@ -242,6 +510,14 @@ export class Game {
             this.time = res.t;
             this.ship.omega = integrateOmega(this.ship.omega, torqueBody, SHIP_INERTIA, dtReal);
             this.ship.attitude = integrateAttitude(this.ship.attitude, this.ship.omega, dtReal);
+        }
+
+        if (burningNow && this.maneuverExecuting && this.activeBurn) {
+            this.burnedDv += this.ship.thrustAccel * appliedThrottle * dtReal;
+            if (this.burnedDv >= this.activeBurn.dv - ZERO_DV) this.finishManeuver();
+        }
+        if (this.maneuver && !this.maneuverExecuting && this.maneuver.time < this.time) {
+            this.clearManeuver();
         }
 
         this.warp = warp;

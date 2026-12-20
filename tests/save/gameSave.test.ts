@@ -57,6 +57,14 @@ describe('createGameSave', () => {
         expect(parsed.success).toBe(true);
         expect(parsed.data).toEqual(save);
     });
+
+    it('normalizes the session-only maneuver SAS mode', () => {
+        const withSas = createGameSave('universe', 123, ship, true, 'maneuver');
+        expect(withSas.sasMode).toBe('hold');
+        expect(GameSaveSchema.safeParse(withSas).success).toBe(true);
+        const withoutSas = createGameSave('universe', 123, ship, false, 'maneuver');
+        expect(withoutSas.sasMode).toBeNull();
+    });
 });
 
 describe('GameSaveSchema', () => {

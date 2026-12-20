@@ -9,6 +9,29 @@ export interface StateVector {
     v: Vec3;
 }
 
+export interface TrajectorySample {
+    t: number;
+    r: Vec3; // world frame
+    v: Vec3; // world frame
+}
+
+export interface TrajectoryOptions {
+    // World-frame thrust acceleration as a function of world time.
+    thrustAccel?: (t: number) => Vec3;
+    maxStep?: number; // upper bound for a single integration step (s)
+    maxSubsteps?: number;
+    // Collect samples roughly every sampleInterval seconds (start and end included).
+    sampleInterval?: number;
+    // Collect a sample after every integration step.
+    collect?: boolean;
+}
+
+export interface TrajectoryResult extends StateVector {
+    t: number;
+    samples: TrajectorySample[];
+    truncated: boolean;
+}
+
 // Kick-drift-kick leapfrog for position-dependent forces (gravity, thrust).
 // Velocity-dependent drag is applied separately as exact exponential decay:
 // explicit drag kicks are unstable once lambda*dt ~ 1 (stiff lower atmosphere),
@@ -34,35 +57,46 @@ function dragDecay(v: Vec3, k: number, dt: number): Vec3 {
     return scale(v, 1 / (1 + k * len(v) * dt));
 }
 
-// Propagate the ship over [t0, t1] with adaptive substeps (used on timewarp).
-// Integrated in the dominant body's co-moving frame: the inertial velocity is
+// Integrates in the dominant body's co-moving frame: the inertial velocity is
 // dominated by the body's orbital motion (~94 km/s) while the local orbital
 // velocity is ~2 km/s, so inertial-frame truncation error is comparable to the
 // whole local velocity and pumps apoapsis. Here r/v ARE the body-relative
 // state, so drag (which acts on local velocity) applies to v directly.
-export function integrate(
+export function propagateTrajectory(
     world: World,
     ship: ShipState,
     t0: number,
     t1: number,
-    maxSubsteps = 500000
-): StateVector & { t: number } {
+    options: TrajectoryOptions = {}
+): TrajectoryResult {
     const dom = dominantBody(world, ship.r, t0);
     let r = sub(ship.r, bodyPosition(world, dom.id, t0));
     let v = sub(ship.v, bodyVelocity(world, dom.id, t0));
     let t = t0;
     let steps = 0;
-    const thrust = scale(
-        quatRotate(ship.attitude, { x: 0, y: 0, z: 1 }),
-        ship.throttle * ship.thrustAccel
-    );
+    const maxSubsteps = options.maxSubsteps ?? 500000;
+
+    const samples: TrajectorySample[] = [];
+    const shouldSample = options.collect === true || options.sampleInterval !== undefined;
+    const emit = (tt: number, rr: Vec3, vv: Vec3): void => {
+        samples.push({
+            t: tt,
+            r: add(rr, bodyPosition(world, dom.id, tt)),
+            v: add(vv, bodyVelocity(world, dom.id, tt)),
+        });
+    };
+    let lastSampleT = t0;
+    if (shouldSample) emit(t0, r, v);
+
+    const thrustAt = options.thrustAccel;
     while (t < t1 && steps < maxSubsteps) {
         const timescale = Math.sqrt(len(r) ** 3 / dom.mu);
-        const dt = Math.min(0.02 * timescale, t1 - t);
+        const dt = Math.min(0.02 * timescale, options.maxStep ?? Infinity, t1 - t);
         if (dt <= 0) break;
         const accel = (rr: Vec3, tt: number): Vec3 => {
             const pt = bodyPosition(world, dom.id, tt);
             const aBody = accelerationAt(world, pt, tt);
+            const thrust = thrustAt ? thrustAt(tt) : { x: 0, y: 0, z: 0 };
             return sub(add(accelerationAt(world, add(rr, pt), tt), thrust), aBody);
         };
         const kAt = (rr: Vec3): number => {
@@ -76,10 +110,45 @@ export function integrate(
         v = dragDecay(next.v, kAt(r), dt / 2);
         t += dt;
         steps++;
+        if (shouldSample) {
+            const interval = options.sampleInterval;
+            const due =
+                options.collect === true ||
+                interval === undefined ||
+                t - lastSampleT >= interval ||
+                t >= t1;
+            if (due) {
+                emit(t, r, v);
+                lastSampleT = t;
+            }
+        }
     }
+
     return {
         r: add(r, bodyPosition(world, dom.id, t)),
         v: add(v, bodyVelocity(world, dom.id, t)),
         t,
+        samples,
+        truncated: t < t1,
     };
+}
+
+// Propagate the ship over [t0, t1] with adaptive substeps (used on timewarp).
+// Kept as a thin wrapper around propagateTrajectory with constant thrust.
+export function integrate(
+    world: World,
+    ship: ShipState,
+    t0: number,
+    t1: number,
+    maxSubsteps = 500000
+): StateVector & { t: number } {
+    const thrust = scale(
+        quatRotate(ship.attitude, { x: 0, y: 0, z: 1 }),
+        ship.throttle * ship.thrustAccel
+    );
+    const res = propagateTrajectory(world, ship, t0, t1, {
+        thrustAccel: () => thrust,
+        maxSubsteps,
+    });
+    return { r: res.r, v: res.v, t: res.t };
 }

@@ -41,4 +41,14 @@ describe('Input orbit SAS keys', () => {
         target.dispatchEvent(keyEvent('KeyG', false, true));
         expect(input.consume().sasMode).toBeNull();
     });
+
+    it('maps V to the maneuver vector SAS mode without throttle', () => {
+        const input = new Input();
+        const target = new EventTarget();
+        input.attach(target as unknown as Window);
+        target.dispatchEvent(keyEvent('KeyV'));
+        const command = input.consume();
+        expect(command.sasMode).toBe('maneuver');
+        expect(command.throttleUp).toBe(false);
+    });
 });

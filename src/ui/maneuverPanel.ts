@@ -1,0 +1,172 @@
+import { fmt, fmtTime } from './hud';
+import type { ManeuverInfo } from '../game';
+
+export type ManeuverAxis = 'prograde' | 'normal' | 'radial';
+
+export interface ManeuverPanelCallbacks {
+    adjust(axis: ManeuverAxis, delta: number): void;
+    execute(): void;
+    cancel(): void;
+    remove(): void;
+}
+
+const ADJUST_STEP = 10;
+
+export class ManeuverPanel {
+    private root: HTMLDivElement;
+    private title: HTMLDivElement;
+    private status: HTMLDivElement;
+    private values = new Map<ManeuverAxis, HTMLSpanElement>();
+    private adjustButtons: HTMLButtonElement[] = [];
+    private dvLine: HTMLDivElement;
+    private orbitLine: HTMLDivElement;
+    private executeButton: HTMLButtonElement;
+    private cancelButton: HTMLButtonElement;
+    private deleteButton: HTMLButtonElement;
+
+    constructor(
+        container: HTMLElement,
+        private callbacks: ManeuverPanelCallbacks
+    ) {
+        this.root = document.createElement('div');
+        this.root.className = 'maneuver-panel';
+        this.root.addEventListener('pointerdown', (e) => e.stopPropagation());
+
+        this.title = document.createElement('div');
+        this.title.className = 'maneuver-title';
+        this.root.appendChild(this.title);
+
+        this.status = document.createElement('div');
+        this.status.className = 'maneuver-status';
+        this.root.appendChild(this.status);
+
+        const axes: { axis: ManeuverAxis; label: string; color: string }[] = [
+            { axis: 'prograde', label: 'PRO', color: '#65e08a' },
+            { axis: 'normal', label: 'NRM', color: '#6bb6ff' },
+            { axis: 'radial', label: 'RAD', color: '#ffb454' },
+        ];
+        for (const { axis, label, color } of axes) {
+            const row = document.createElement('div');
+            row.className = 'maneuver-axis';
+            const name = document.createElement('span');
+            name.className = 'maneuver-axis-label';
+            name.textContent = label;
+            name.style.color = color;
+            const dec = this.adjustButton('−', () => this.callbacks.adjust(axis, -ADJUST_STEP));
+            const value = document.createElement('span');
+            value.className = 'maneuver-axis-value';
+            const inc = this.adjustButton('+', () => this.callbacks.adjust(axis, ADJUST_STEP));
+            this.values.set(axis, value);
+            this.adjustButtons.push(dec, inc);
+            row.append(name, dec, value, inc);
+            this.root.appendChild(row);
+        }
+
+        this.dvLine = document.createElement('div');
+        this.dvLine.className = 'maneuver-summary';
+        this.root.appendChild(this.dvLine);
+
+        this.orbitLine = document.createElement('div');
+        this.orbitLine.className = 'maneuver-summary';
+        this.root.appendChild(this.orbitLine);
+
+        const actions = document.createElement('div');
+        actions.className = 'maneuver-actions';
+        this.executeButton = this.actionButton('Execute', 'primary', () => {
+            this.callbacks.execute();
+        });
+        this.cancelButton = this.actionButton('Cancel', '', () => {
+            this.callbacks.cancel();
+        });
+        this.deleteButton = this.actionButton('Delete', '', () => {
+            this.callbacks.remove();
+        });
+        actions.append(this.executeButton, this.cancelButton, this.deleteButton);
+        this.root.appendChild(actions);
+
+        container.appendChild(this.root);
+    }
+
+    private adjustButton(label: string, action: () => void): HTMLButtonElement {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'maneuver-axis-button';
+        b.textContent = label;
+        let holdTimer: number | undefined;
+        let repeatTimer: number | undefined;
+        const stop = (): void => {
+            if (holdTimer !== undefined) window.clearTimeout(holdTimer);
+            if (repeatTimer !== undefined) window.clearInterval(repeatTimer);
+            holdTimer = undefined;
+            repeatTimer = undefined;
+        };
+        b.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            if (b.disabled) return;
+            action();
+            stop();
+            holdTimer = window.setTimeout(() => {
+                repeatTimer = window.setInterval(action, 70);
+            }, 300);
+        });
+        b.addEventListener('pointerup', stop);
+        b.addEventListener('pointercancel', stop);
+        b.addEventListener('pointerleave', stop);
+        b.addEventListener('click', (e) => e.preventDefault());
+        return b;
+    }
+
+    private actionButton(label: string, kind: string, action: () => void): HTMLButtonElement {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `maneuver-action ${kind}`.trim();
+        b.textContent = label;
+        b.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            if (b.disabled) return;
+            action();
+        });
+        return b;
+    }
+
+    update(info: ManeuverInfo | null, refName: string): void {
+        if (!info) {
+            this.root.classList.remove('open');
+            this.adjustButtons.forEach((b) => (b.disabled = true));
+            return;
+        }
+        this.root.classList.add('open');
+        this.title.textContent = `MANEUVER · ${refName}`;
+        if (info.phase === 'warping') {
+            this.status.textContent = `warp · burn in ${fmtTime(Math.max(0, info.timeToBurnStart))}`;
+        } else if (info.phase === 'aligning') {
+            this.status.textContent = 'aligning…';
+        } else if (info.phase === 'burning') {
+            this.status.textContent = `burning · left ${fmt(info.remainingDv)}`;
+        } else {
+            this.status.textContent = `T− node ${fmtTime(Math.max(0, info.timeToNode))}`;
+        }
+        for (const axis of ['prograde', 'normal', 'radial'] as const) {
+            const value = info.node[axis];
+            const span = this.values.get(axis)!;
+            span.textContent = `${value >= 0 ? '+' : ''}${value.toFixed(0)} m/s`;
+        }
+        this.dvLine.textContent = `Δv ${fmt(info.forecast.dv)} · burn ${fmtTime(
+            info.forecast.burnDuration
+        )}`;
+        this.orbitLine.textContent = `apo ${fmt(info.predictedApoapsis)} · peri ${fmt(
+            info.predictedPeriapsis
+        )}`;
+
+        const locked = info.executing;
+        this.adjustButtons.forEach((b) => (b.disabled = locked));
+        this.executeButton.disabled =
+            locked || !(info.forecast.dv > 1e-6) || !info.forecast.burnDirection;
+        this.cancelButton.disabled = !locked;
+        this.deleteButton.disabled = locked;
+    }
+
+    dispose(): void {
+        this.root.remove();
+    }
+}

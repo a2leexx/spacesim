@@ -1,4 +1,4 @@
-import type { OrbitSasMode } from '../sim/sas';
+import type { SasMode } from '../sim/sas';
 
 export interface Command {
     pitch: number;
@@ -12,7 +12,7 @@ export interface Command {
     map: boolean; // edge
     debugPhysics: boolean; // edge — toggle Rapier debug rendering
     sasToggle: boolean; // edge — T
-    sasMode: OrbitSasMode | null; // edge — G/H, N/B, R/F
+    sasMode: SasMode | null; // edge — G/H, N/B, R/F, V
     resetRef: boolean; // edge — Backquote
 }
 
@@ -71,8 +71,8 @@ export class Input {
         else if (action === 'reset') this.command.resetRef = true;
     }
 
-    // Select a concrete SAS mode from the touch menu (same effect as G/H/N/B/R/F).
-    setSasMode(mode: OrbitSasMode): void {
+    // Select a concrete SAS mode from the touch menu (same effect as G/H/N/B/R/F/V).
+    setSasMode(mode: SasMode): void {
         this.command.sasMode = mode;
     }
 
@@ -102,6 +102,7 @@ export class Input {
         if (e.code === 'KeyB') this.command.sasMode = 'antinormal';
         if (e.code === 'KeyR') this.command.sasMode = 'radial-out';
         if (e.code === 'KeyF') this.command.sasMode = 'radial-in';
+        if (e.code === 'KeyV') this.command.sasMode = 'maneuver';
         if (e.code === 'Backquote') this.command.resetRef = true;
         if (e.code === 'Space') e.preventDefault();
     };

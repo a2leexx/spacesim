@@ -18,14 +18,14 @@ export function computeHud(r: Vec3, v: Vec3, mu: number, bodyRadius: number): Hu
     return { altitude, speed: len(v), apoapsis, periapsis, period };
 }
 
-const fmt = (m: number): string => {
+export const fmt = (m: number): string => {
     if (!Number.isFinite(m)) return '∞';
     if (Math.abs(m) >= 1e6) return `${(m / 1e6).toFixed(2)} Mm`;
     if (Math.abs(m) >= 1e3) return `${(m / 1e3).toFixed(2)} km`;
     return `${m.toFixed(1)} m`;
 };
 
-const fmtTime = (s: number): string => {
+export const fmtTime = (s: number): string => {
     if (!Number.isFinite(s)) return '∞';
     if (s >= 86400) return `${(s / 86400).toFixed(2)} d`;
     if (s >= 3600) return `${(s / 3600).toFixed(2)} h`;
@@ -42,7 +42,8 @@ export class Hud {
         bodyName: string,
         throttle: number,
         sasMode: string | null,
-        targetLine = ''
+        targetLine = '',
+        maneuverLine = ''
     ): void {
         const sasLabel = sasMode ? `   SAS ${sasMode.replaceAll('-', ' ').toUpperCase()}` : '';
         const warpLabel = warp >= 1000 ? `x${warp / 1000}k` : `x${warp}`;
@@ -50,6 +51,7 @@ export class Hud {
             `body: ${bodyName}   warp: ${warpLabel}   thr: ${(throttle * 100).toFixed(0)}%${sasLabel}\n` +
             `alt: ${fmt(h.altitude)}   spd: ${fmt(h.speed)}\n` +
             `apo: ${fmt(h.apoapsis)}   peri: ${fmt(h.periapsis)}   T: ${fmtTime(h.period)}` +
+            (maneuverLine ? `\n${maneuverLine}` : '') +
             (targetLine ? `\n${targetLine}` : '');
     }
 }

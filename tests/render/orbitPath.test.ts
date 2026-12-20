@@ -1,8 +1,16 @@
 import { describe, it, expect } from 'vitest';
-import { orbitPath, bodyOrbitPath, pickBody } from '../../src/render/orbitPath';
-import { bodyPosition, createWorld } from '../../src/sim/world';
-import { len, v3 } from '../../src/sim/vec3';
+import {
+    orbitPath,
+    bodyOrbitPath,
+    pickBody,
+    pickTrajectoryTime,
+    trajectorySampleRelativeTo,
+} from '../../src/render/orbitPath';
+import { bodyPosition, bodyVelocity, createWorld } from '../../src/sim/world';
+import { add, len, sub, v3 } from '../../src/sim/vec3';
 import type { Body } from '../../src/sim/body';
+import { createM1World } from '../../src/content/world';
+import { forecastCoast } from '../../src/sim/maneuver';
 
 const MU = 1.32712440018e20; // star mu
 
@@ -125,5 +133,69 @@ describe('pickBody', () => {
     });
     it('returns null outside threshold', () => {
         expect(pickBody([{ body: mk('a'), x: 100, y: 100 }], 200, 200)).toBeNull();
+    });
+});
+
+describe('pickTrajectoryTime', () => {
+    it('interpolates the timestamp along the nearest segment', () => {
+        const pts = [
+            { x: 0, y: 0, t: 10 },
+            { x: 100, y: 0, t: 20 },
+            { x: 100, y: 100, t: 30 },
+        ];
+        expect(pickTrajectoryTime(pts, 50, 5)).toBeCloseTo(15, 6);
+        expect(pickTrajectoryTime(pts, 95, 50)).toBeCloseTo(25, 6);
+        expect(pickTrajectoryTime(pts, 0, 0)).toBeCloseTo(10, 6);
+    });
+
+    it('returns null beyond the screen threshold', () => {
+        const pts = [
+            { x: 0, y: 0, t: 10 },
+            { x: 100, y: 0, t: 20 },
+        ];
+        expect(pickTrajectoryTime(pts, 50, 100, 15)).toBeNull();
+    });
+});
+
+describe('trajectorySampleRelativeTo', () => {
+    it('keeps a planet-centered coast orbit local instead of carrying the planet motion', () => {
+        const world = createM1World();
+        const planet = world.byId.get('1a')!;
+        const radius = planet.radius + 200e3;
+        const pos = add(bodyPosition(world, '1a', 0), v3(radius, 0, 0));
+        const vel = add(bodyVelocity(world, '1a', 0), v3(0, Math.sqrt(planet.mu / radius), 0));
+        const ship = {
+            r: pos,
+            v: vel,
+            attitude: { w: 1, x: 0, y: 0, z: 0 },
+            omega: v3(0, 0, 0),
+            throttle: 0,
+            thrustAccel: 90,
+            mass: 1000,
+            dragCoef: 0,
+        };
+        const fc = forecastCoast(world, ship, 0, '1a')!;
+        expect(fc).not.toBeNull();
+        expect(fc.samples.length).toBeGreaterThan(20);
+        for (const s of fc.samples) {
+            const local = trajectorySampleRelativeTo(world, '1a', s);
+            expect(Math.abs(len(local) - radius) / radius).toBeLessThan(0.01);
+        }
+        const rawSpan = len(sub(fc.samples[fc.samples.length - 1].r, fc.samples[0].r));
+        expect(rawSpan).toBeGreaterThan(radius * 10);
+    });
+
+    it('subtracts the body position at the sample epoch', () => {
+        const world = createM1World();
+        const t = 1234;
+        const sample = {
+            t,
+            r: add(bodyPosition(world, '1a', t), v3(1, 2, 3)),
+            v: v3(0, 0, 0),
+        };
+        const local = trajectorySampleRelativeTo(world, '1a', sample);
+        expect(local.x).toBeCloseTo(1, 6);
+        expect(local.y).toBeCloseTo(2, 6);
+        expect(local.z).toBeCloseTo(3, 6);
     });
 });

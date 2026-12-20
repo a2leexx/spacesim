@@ -105,7 +105,7 @@
                 left: 50%;
                 transform: translateX(-50%);
                 display: none;
-                flex-wrap: nowrap;
+                flex-wrap: wrap;
                 justify-content: center;
                 gap: 4px;
                 max-width: 98vw;
@@ -168,6 +168,107 @@
                 width: 52px;
                 height: 52px;
                 font-size: 20px;
+            }
+            .maneuver-panel {
+                position: fixed;
+                top: 12px;
+                right: 12px;
+                z-index: 7;
+                display: none;
+                flex-direction: column;
+                gap: 6px;
+                width: 236px;
+                padding: 10px 12px;
+                color: #cfe3ff;
+                background: rgba(12, 18, 28, 0.84);
+                border: 1px solid rgba(120, 160, 210, 0.4);
+                border-radius: 10px;
+                font:
+                    12px/1.4 ui-monospace,
+                    monospace;
+                pointer-events: auto;
+                user-select: none;
+                -webkit-user-select: none;
+            }
+            .maneuver-panel.open {
+                display: flex;
+            }
+            .maneuver-title {
+                font-weight: 600;
+                color: #ffdd66;
+                letter-spacing: 0.04em;
+            }
+            .maneuver-status {
+                color: #9ef0a0;
+            }
+            .maneuver-axis {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+            }
+            .maneuver-axis-label {
+                width: 34px;
+                font-weight: 600;
+            }
+            .maneuver-axis-value {
+                flex: 1;
+                text-align: right;
+                color: #dbe9ff;
+                white-space: nowrap;
+            }
+            .maneuver-axis-button {
+                width: 28px;
+                height: 24px;
+                color: #cfe3ff;
+                background: rgba(30, 44, 64, 0.7);
+                border: 1px solid rgba(120, 160, 210, 0.5);
+                border-radius: 6px;
+                font:
+                    600 14px/1 ui-monospace,
+                    monospace;
+                padding: 0;
+                cursor: pointer;
+                touch-action: none;
+            }
+            .maneuver-axis-button:disabled,
+            .maneuver-action:disabled {
+                opacity: 0.35;
+                cursor: default;
+            }
+            .maneuver-summary {
+                color: #9fb4cc;
+                white-space: nowrap;
+            }
+            .maneuver-actions {
+                display: flex;
+                gap: 6px;
+                margin-top: 2px;
+            }
+            .maneuver-action {
+                flex: 1;
+                height: 26px;
+                color: #cfe3ff;
+                background: rgba(30, 44, 64, 0.7);
+                border: 1px solid rgba(120, 160, 210, 0.5);
+                border-radius: 6px;
+                font:
+                    600 12px/1 ui-monospace,
+                    monospace;
+                padding: 0;
+                cursor: pointer;
+                touch-action: none;
+            }
+            .maneuver-action.primary:not(:disabled) {
+                background: rgba(60, 110, 180, 0.75);
+                border-color: #9ecbff;
+            }
+            @media (pointer: coarse) {
+                .maneuver-panel {
+                    top: 58px;
+                    right: 8px;
+                    width: 204px;
+                    padding: 8px;
+                }
             }
             .game-menu {
                 position: fixed;
