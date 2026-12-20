@@ -1,5 +1,5 @@
 import { add, scale, len, sub, type Vec3 } from './vec3';
-import { bodyPosition, bodyVelocity, type World } from './world';
+import { bodyPosition, bodyVelocity, dominantBody, type World } from './world';
 import { elementsFromState, type Elements } from './kepler';
 import { propagateTrajectory, type TrajectorySample } from './integrator';
 import { orbitBasis, type OrbitBasis } from './sas';
@@ -75,6 +75,19 @@ function horizonTime(el: Elements | null, rRel: Vec3, mu: number, t: number): nu
     return t + duration;
 }
 
+// Integration steps run in the dominant body's frame, so the forecast horizon
+// must come from that body's local orbit rather than from the display reference.
+function dominantHorizonEnd(world: World, rWorld: Vec3, vWorld: Vec3, t: number): number {
+    const dom = dominantBody(world, rWorld, t);
+    const rRel = sub(rWorld, bodyPosition(world, dom.id, t));
+    const vRel = sub(vWorld, bodyVelocity(world, dom.id, t));
+    const el =
+        len(rRel) > 0 && len(vRel) > 0 && dom.mu > 0
+            ? finiteElements(elementsFromState(rRel, vRel, dom.mu))
+            : null;
+    return horizonTime(el, rRel, dom.mu, t);
+}
+
 function pushSamples(samples: TrajectorySample[], incoming: TrajectorySample[]): void {
     for (const sample of incoming) {
         const last = samples[samples.length - 1];
@@ -103,7 +116,7 @@ export function forecastCoast(
         len(rRel) > 0 && len(vRel) > 0
             ? finiteElements(elementsFromState(rRel, vRel, ref.mu))
             : null;
-    const t1 = horizonTime(el, rRel, ref.mu, t0);
+    const t1 = dominantHorizonEnd(world, ship.r, ship.v, t0);
     const span = Math.max(t1 - t0, 1e-6);
     const res = propagateTrajectory(world, ship, t0, t1, {
         sampleInterval: span / 512,
@@ -251,8 +264,7 @@ export function forecastManeuver(
 
     // 3. Coast after the burn to the display horizon.
     const postElements = relativeElements(world, node.refBodyId, burnState.r, burnState.v, burnEnd);
-    const rRelPost = sub(burnState.r, bodyPosition(world, node.refBodyId, burnEnd));
-    const tEnd = horizonTime(postElements, rRelPost, ref.mu, burnEnd);
+    const tEnd = dominantHorizonEnd(world, burnState.r, burnState.v, burnEnd);
     if (tEnd > burnEnd) {
         const post = propagateTrajectory(
             world,

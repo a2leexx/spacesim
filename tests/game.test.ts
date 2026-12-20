@@ -170,9 +170,11 @@ describe('Game', () => {
     it('resetRef command returns HUD reference to auto', () => {
         const g = new Game(createM1World());
         g.refBody = g.fullWorld.byId.get('star1')!;
+        g.target = g.fullWorld.byId.get('star1')!;
         g.command.resetRef = true;
         g.update(1 / 60);
         expect(g.refBody).toBeNull();
+        expect(g.target).toBeNull();
         expect(g.hudRef()).toBe(g.central);
     });
 
@@ -468,6 +470,62 @@ describe('Game', () => {
         g.maneuver = { refBodyId: '1a', time: 0.01, prograde: 10, normal: 0, radial: 0 };
         g.update(0.1);
         expect(g.maneuver).toBeNull();
+    });
+
+    it('retrograde SAS brakes in the Rapier frame after planet rotation', () => {
+        const g = new Game(createM1World());
+        g.time = 813004.7836002416;
+        const r = R + 200e3;
+        const planetPos = bodyPosition(g.fullWorld, '1a', g.time);
+        const planetVel = bodyVelocity(g.fullWorld, '1a', g.time);
+        g.ship.r = add(planetPos, v3(r, 0, 0));
+        g.ship.v = add(planetVel, v3(0, Math.sqrt(MU / r), 0));
+        g.ship.attitude = orbitSasTarget('prograde', v3(r, 0, 0), v3(0, Math.sqrt(MU / r), 0))!;
+        g.ship.omega = v3(0, 0, 0);
+        (g as unknown as { rapierActive: boolean }).rapierActive = false;
+
+        g.command.sasMode = 'retrograde';
+        for (let i = 0; i < 600; i++) g.update(1 / 60);
+        let relV = sub(g.ship.v, bodyVelocity(g.fullWorld, '1a', g.time));
+        const nose = quatRotate(g.ship.attitude, v3(0, 0, 1));
+        expect(dot(nose, norm(relV))).toBeLessThan(-0.999);
+        const speedBefore = len(relV);
+
+        g.command.fullThrottle = true;
+        for (let i = 0; i < 60; i++) g.update(1 / 60);
+        relV = sub(g.ship.v, bodyVelocity(g.fullWorld, '1a', g.time));
+        expect(len(relV)).toBeLessThan(speedBefore - 50);
+    });
+
+    it('executes a maneuver in the Rapier regime after planet rotation', () => {
+        const g = new Game(createM1World());
+        g.time = 813004.7836002416;
+        const r = R + 200e3;
+        const planetPos = bodyPosition(g.fullWorld, '1a', g.time);
+        const planetVel = bodyVelocity(g.fullWorld, '1a', g.time);
+        g.ship.r = add(planetPos, v3(r, 0, 0));
+        g.ship.v = add(planetVel, v3(0, Math.sqrt(MU / r), 0));
+        g.ship.attitude = orbitSasTarget('prograde', v3(r, 0, 0), v3(0, Math.sqrt(MU / r), 0))!;
+        g.ship.omega = v3(0, 0, 0);
+        (g as unknown as { rapierActive: boolean }).rapierActive = false;
+        g.update(1 / 60);
+        const speedBefore = len(sub(g.ship.v, bodyVelocity(g.fullWorld, '1a', g.time)));
+
+        g.maneuver = { refBodyId: '1a', time: g.time + 30, prograde: 50, normal: 0, radial: 0 };
+        g.update(1 / 60);
+        expect(g.executeManeuver()).toBe(true);
+        let completed = false;
+        for (let i = 0; i < 1200; i++) {
+            g.update(1 / 60);
+            if (!g.maneuverExecuting && g.maneuver === null) {
+                completed = true;
+                break;
+            }
+        }
+        expect(completed).toBe(true);
+        const speedAfter = len(sub(g.ship.v, bodyVelocity(g.fullWorld, '1a', g.time)));
+        expect(speedAfter - speedBefore).toBeGreaterThan(40);
+        expect(speedAfter - speedBefore).toBeLessThan(120);
     });
 });
 

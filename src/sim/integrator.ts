@@ -1,6 +1,6 @@
 import { add, sub, scale, len, type Vec3 } from './vec3';
-import { dominantBody, bodyPosition, bodyVelocity, type World } from './world';
-import { accelerationAt } from './gravity';
+import { dominantBody, bodyPosition, bodyPositionsAt, bodyVelocity, type World } from './world';
+import { accelerationAtPositions } from './gravity';
 import { density } from './atmosphere';
 import { quatRotate, type ShipState } from './ship';
 
@@ -78,10 +78,18 @@ export function propagateTrajectory(
 
     const samples: TrajectorySample[] = [];
     const shouldSample = options.collect === true || options.sampleInterval !== undefined;
+    let positionsTime = NaN;
+    let positionsCache: Map<string, Vec3> | null = null;
+    const positionsAt = (tt: number): Map<string, Vec3> => {
+        if (positionsCache && tt === positionsTime) return positionsCache;
+        positionsCache = bodyPositionsAt(world, tt);
+        positionsTime = tt;
+        return positionsCache;
+    };
     const emit = (tt: number, rr: Vec3, vv: Vec3): void => {
         samples.push({
             t: tt,
-            r: add(rr, bodyPosition(world, dom.id, tt)),
+            r: add(rr, positionsAt(tt).get(dom.id)!),
             v: add(vv, bodyVelocity(world, dom.id, tt)),
         });
     };
@@ -89,15 +97,17 @@ export function propagateTrajectory(
     if (shouldSample) emit(t0, r, v);
 
     const thrustAt = options.thrustAccel;
+    const zero: Vec3 = { x: 0, y: 0, z: 0 };
     while (t < t1 && steps < maxSubsteps) {
         const timescale = Math.sqrt(len(r) ** 3 / dom.mu);
         const dt = Math.min(0.02 * timescale, options.maxStep ?? Infinity, t1 - t);
         if (dt <= 0) break;
         const accel = (rr: Vec3, tt: number): Vec3 => {
-            const pt = bodyPosition(world, dom.id, tt);
-            const aBody = accelerationAt(world, pt, tt);
-            const thrust = thrustAt ? thrustAt(tt) : { x: 0, y: 0, z: 0 };
-            return sub(add(accelerationAt(world, add(rr, pt), tt), thrust), aBody);
+            const positions = positionsAt(tt);
+            const pt = positions.get(dom.id)!;
+            const aBody = accelerationAtPositions(world, pt, positions);
+            const thrust = thrustAt ? thrustAt(tt) : zero;
+            return sub(add(accelerationAtPositions(world, add(rr, pt), positions), thrust), aBody);
         };
         const kAt = (rr: Vec3): number => {
             if (!dom.atmosphere) return 0;
@@ -125,7 +135,7 @@ export function propagateTrajectory(
     }
 
     return {
-        r: add(r, bodyPosition(world, dom.id, t)),
+        r: add(r, positionsAt(t).get(dom.id)!),
         v: add(v, bodyVelocity(world, dom.id, t)),
         t,
         samples,

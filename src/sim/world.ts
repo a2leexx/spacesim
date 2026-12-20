@@ -19,6 +19,28 @@ export function bodyPosition(world: World, id: string, t: number): Vec3 {
     return positionAt(b, parent.mu, bodyPosition(world, b.parent, t), t);
 }
 
+// Same positions as repeated bodyPosition calls, computed once per body and
+// reusing parent positions; used by trajectory forecasts inside integration loops.
+export function bodyPositionsAt(world: World, t: number): Map<string, Vec3> {
+    const positions = new Map<string, Vec3>();
+    const positionOf = (id: string): Vec3 => {
+        const cached = positions.get(id);
+        if (cached) return cached;
+        const b = world.byId.get(id)!;
+        let p: Vec3;
+        if (b.parent === null) {
+            p = b.position ?? v3(0, 0, 0);
+        } else {
+            const parent = world.byId.get(b.parent)!;
+            p = positionAt(b, parent.mu, positionOf(b.parent), t);
+        }
+        positions.set(id, p);
+        return p;
+    };
+    for (const b of world.bodies) positionOf(b.id);
+    return positions;
+}
+
 export function bodyVelocity(world: World, id: string, t: number): Vec3 {
     const b = world.byId.get(id)!;
     if (b.parent === null || !b.orbit) return v3(0, 0, 0);

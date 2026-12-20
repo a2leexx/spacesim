@@ -6,7 +6,7 @@ import type { ShipState } from '../../src/sim/ship';
 import { quatRotate } from '../../src/sim/ship';
 import { integrate, propagateTrajectory } from '../../src/sim/integrator';
 import { arrivalWarpStep, forecastCoast, forecastManeuver } from '../../src/sim/maneuver';
-import { createM1World } from '../../src/content/world';
+import { createM1World, createUniverseWorld } from '../../src/content/world';
 import { bodyPosition, bodyVelocity } from '../../src/sim/world';
 
 const MU = 3.986e12;
@@ -216,6 +216,56 @@ describe('forecastManeuver', () => {
         expect(
             Math.abs(dot(mixed.basis.normal, mixed.burnDirection!) - 1 / Math.sqrt(3))
         ).toBeLessThan(1e-3);
+    });
+});
+
+describe('forecast horizon across reference bodies', () => {
+    function moonOrbitShip(world: World): { ship: ShipState; period: number } {
+        const moon = world.byId.get('1a-1')!;
+        const radius = moon.radius + 100e3;
+        const moonPos = bodyPosition(world, '1a-1', 0);
+        const moonVel = bodyVelocity(world, '1a-1', 0);
+        const ship: ShipState = {
+            r: add(moonPos, v3(radius, 0, 0)),
+            v: add(moonVel, v3(0, Math.sqrt(moon.mu / radius), 0)),
+            attitude: { w: 1, x: 0, y: 0, z: 0 },
+            omega: v3(0, 0, 0),
+            throttle: 0,
+            thrustAccel: 90,
+            mass: 1000,
+            dragCoef: 0,
+        };
+        const period = 2 * Math.PI * Math.sqrt(radius ** 3 / moon.mu);
+        return { ship, period };
+    }
+
+    it('bounds coast forecasts by the dominant body even for another reference', () => {
+        const world = createUniverseWorld();
+        const { ship, period } = moonOrbitShip(world);
+        for (const refId of ['1a-1', '1a', 'star1']) {
+            const fc = forecastCoast(world, ship, 0, refId)!;
+            expect(fc).not.toBeNull();
+            expect(fc.truncated).toBe(false);
+            expect(Math.abs(fc.t1 - period) / period).toBeLessThan(0.02);
+            expect(fc.samples.length).toBeLessThan(1000);
+        }
+    });
+
+    it('bounds the post-burn coast by the dominant body too', () => {
+        const world = createUniverseWorld();
+        const { ship, period } = moonOrbitShip(world);
+        const fm = forecastManeuver(world, ship, 0, {
+            refBodyId: '1a',
+            time: 1200,
+            prograde: 50,
+            normal: 0,
+            radial: 0,
+        })!;
+        expect(fm).not.toBeNull();
+        expect(fm.valid).toBe(true);
+        expect(fm.truncated).toBe(false);
+        expect(fm.samples.length).toBeLessThan(1500);
+        expect(fm.samples[fm.samples.length - 1].t - 1200).toBeLessThan(period * 2);
     });
 });
 

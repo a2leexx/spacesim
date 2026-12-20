@@ -18,7 +18,7 @@ import type { Game, ManeuverInfo } from '../game';
 import type { Body } from '../sim/body';
 import type { SurfaceMaterialProvider } from '../render/bodiesView';
 
-const COAST_REFRESH_MS = 500;
+const COAST_REFRESH_MS = 1000;
 const AXIS_DEFS: { axis: ManeuverAxis; color: number }[] = [
     { axis: 'prograde', color: 0x65e08a },
     { axis: 'normal', color: 0x6bb6ff },
@@ -99,6 +99,7 @@ export class Map3DView {
     private handleKnobs: { axis: ManeuverAxis; sign: 1 | -1; mesh: THREE.Mesh }[] = [];
     private panel: ManeuverPanel;
     private drag: DragState | null = null;
+    private pressStart: { x: number; y: number; pointerId: number } | null = null;
     private suppressClick = false;
     private targetRing: THREE.Mesh;
     private focusId = 'star1';
@@ -200,7 +201,7 @@ export class Map3DView {
         this.help.style.cssText =
             'position:fixed;left:12px;bottom:12px;color:#8899aa;font:12px monospace;display:none;pointer-events:none;z-index:10';
         this.help.textContent =
-            'map — drag rotate · wheel zoom · click body target/ref · click orbit node · drag handles Δv · dblclick focus · ` auto ref · M return';
+            'map — drag rotate · wheel zoom · click body target/ref · click empty clear target/ref · click orbit node · drag handles Δv · dblclick focus · ` clear target/ref · M return';
         container.appendChild(this.help);
 
         canvas.addEventListener('click', this.onClick);
@@ -230,12 +231,13 @@ export class Map3DView {
         this.help.style.display = v ? 'block' : 'none';
         if (!v) {
             this.endDrag();
+            this.pressStart = null;
             this.panel.update(null, '');
         }
         if (v) {
             this.resetFocusOnShow = true;
             this.needsCameraReset = true;
-            this.coastLastRefreshMs = 0;
+            this.coastLastRefreshMs = -Infinity;
         }
     }
 
@@ -298,11 +300,7 @@ export class Map3DView {
 
     private refreshCoast(game: Game, refId: string, nowMs: number): void {
         const refChanged = this.coastRefId !== refId;
-        if (
-            this.coastForecast &&
-            !refChanged &&
-            nowMs - this.coastLastRefreshMs < COAST_REFRESH_MS
-        ) {
+        if (!refChanged && nowMs - this.coastLastRefreshMs < COAST_REFRESH_MS) {
             return;
         }
         this.coastLastRefreshMs = nowMs;
@@ -572,16 +570,21 @@ export class Map3DView {
             this.game.refBody = hit;
             return;
         }
-        if (this.game.maneuverExecuting) return;
-        const t = this.pickCoastTime(e.clientX, e.clientY);
-        if (t === null || t <= this.game.time) return;
-        this.game.maneuver = {
-            refBodyId: this.game.hudRef().id,
-            time: t,
-            prograde: 0,
-            normal: 0,
-            radial: 0,
-        };
+        if (!this.game.maneuverExecuting) {
+            const t = this.pickCoastTime(e.clientX, e.clientY);
+            if (t !== null && t > this.game.time) {
+                this.game.maneuver = {
+                    refBodyId: this.game.hudRef().id,
+                    time: t,
+                    prograde: 0,
+                    normal: 0,
+                    radial: 0,
+                };
+                return;
+            }
+        }
+        this.game.target = null;
+        this.game.refBody = null;
     };
 
     private onDblClick = (e: MouseEvent): void => {
@@ -602,6 +605,7 @@ export class Map3DView {
 
     private onPointerDown = (e: PointerEvent): void => {
         if (!this.visible || !this.game || e.button !== 0) return;
+        this.pressStart = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
         const maneuver = this.game.maneuver;
         if (!maneuver || this.game.maneuverExecuting) return;
         const info = this.game.maneuverInfo();
@@ -687,13 +691,27 @@ export class Map3DView {
     };
 
     private onPointerUp = (e: PointerEvent): void => {
-        if (!this.drag || e.pointerId !== this.drag.pointerId) return;
-        this.endDrag();
-        // A handle tap or drag also emits a click on the shared canvas; swallow it.
-        this.suppressClick = true;
-        window.setTimeout(() => {
-            this.suppressClick = false;
-        }, 0);
+        if (this.drag && e.pointerId === this.drag.pointerId) {
+            this.endDrag();
+            this.pressStart = null;
+            // A handle tap or drag also emits a click on the shared canvas; swallow it.
+            this.suppressClick = true;
+            window.setTimeout(() => {
+                this.suppressClick = false;
+            }, 0);
+            return;
+        }
+        if (this.pressStart && e.pointerId === this.pressStart.pointerId) {
+            const moved =
+                Math.hypot(e.clientX - this.pressStart.x, e.clientY - this.pressStart.y) > 4;
+            this.pressStart = null;
+            if (moved) {
+                this.suppressClick = true;
+                window.setTimeout(() => {
+                    this.suppressClick = false;
+                }, 0);
+            }
+        }
     };
 
     private endDrag(): void {

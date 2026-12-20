@@ -2,8 +2,14 @@ import { describe, it, expect } from 'vitest';
 import { v3, add, sub, dot, norm, len, dist, type Vec3 } from '../../src/sim/vec3';
 import { meanMotion, propagate } from '../../src/sim/kepler';
 import { positionAt } from '../../src/sim/body';
-import { bodyPosition, bodyVelocity, dominantBody, hillRadius } from '../../src/sim/world';
-import { accelerationAt } from '../../src/sim/gravity';
+import {
+    bodyPosition,
+    bodyPositionsAt,
+    bodyVelocity,
+    dominantBody,
+    hillRadius,
+} from '../../src/sim/world';
+import { accelerationAt, accelerationAtPositions } from '../../src/sim/gravity';
 import { createM1World, createHomeWorld } from '../../src/content/world';
 
 function expectVecClose(actual: Vec3, expected: Vec3, relTol: number) {
@@ -100,5 +106,23 @@ describe('bodyVelocity', () => {
         const vrel = propagate(el, 0).v;
         expectVecClose(vmoon, add(v1a, vrel), 1e-9);
         expect(len(vmoon)).toBeGreaterThan(len(v1a) * 0.9);
+    });
+});
+
+describe('bodyPositionsAt', () => {
+    it('matches bodyPosition and the acceleration field for every body', () => {
+        const w = createHomeWorld();
+        for (const t of [0, 1234, 98765.4]) {
+            const positions = bodyPositionsAt(w, t);
+            for (const b of w.bodies) {
+                expectVecClose(positions.get(b.id)!, bodyPosition(w, b.id, t), 1e-12);
+            }
+            const probe = add(positions.get('1a')!, v3(6.5e5, 1e5, 2e4));
+            expectVecClose(
+                accelerationAtPositions(w, probe, positions),
+                accelerationAt(w, probe, t),
+                1e-12
+            );
+        }
     });
 });

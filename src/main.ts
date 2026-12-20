@@ -26,7 +26,7 @@ async function boot(): Promise<void> {
     app.innerHTML =
         '<div id="view"></div>' +
         '<pre id="hud"></pre>' +
-        '<div id="help">mouse: orbit/zoom · W/S pitch · A/D yaw · Q/E roll · Shift/Ctrl throttle · Z full · X cut · T sas · G/H pro/retro · N/B normal/anti · R/F radial out/in · V maneuver · &lt;/&gt; warp · M map · P physics debug · ` reset ref · Esc menu</div>';
+        '<div id="help">mouse: orbit/zoom · W/S pitch · A/D yaw · Q/E roll · Shift/Ctrl throttle · Z full · X cut · T sas · G/H pro/retro · N/B normal/anti · R/F radial out/in · V maneuver · &lt;/&gt; warp · M map · P physics debug · ` reset target/ref · Esc menu</div>';
 
     const scene = new SceneManager(document.querySelector<HTMLDivElement>('#view')!);
     const map = new Map3DView(app, scene.mapRenderer(), scene.surfaceMaterials());
@@ -120,12 +120,21 @@ async function boot(): Promise<void> {
                     )}   [Execute in map]`;
                 }
             }
+            let sasRefName: string | null = null;
+            if (game.sasMode && game.sasMode !== 'hold') {
+                if (game.sasMode === 'maneuver') {
+                    sasRefName = game.maneuver ? game.hudRef().name : null;
+                } else {
+                    sasRefName = (game.target ?? game.central).name;
+                }
+            }
             hud.update(
                 h,
                 game.warp,
                 game.hudRef().name,
                 game.ship.throttle,
                 game.sasMode,
+                sasRefName,
                 targetLine,
                 maneuverLine
             );

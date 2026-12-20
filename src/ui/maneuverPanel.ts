@@ -129,41 +129,56 @@ export class ManeuverPanel {
         return b;
     }
 
+    private setText(el: HTMLElement, text: string): void {
+        if (el.textContent !== text) el.textContent = text;
+    }
+
+    private setDisabled(el: HTMLButtonElement, disabled: boolean): void {
+        if (el.disabled !== disabled) el.disabled = disabled;
+    }
+
     update(info: ManeuverInfo | null, refName: string): void {
         if (!info) {
             this.root.classList.remove('open');
-            this.adjustButtons.forEach((b) => (b.disabled = true));
+            this.adjustButtons.forEach((b) => this.setDisabled(b, true));
             return;
         }
         this.root.classList.add('open');
-        this.title.textContent = `MANEUVER · ${refName}`;
+        this.setText(this.title, `MANEUVER · ${refName}`);
         if (info.phase === 'warping') {
-            this.status.textContent = `warp · burn in ${fmtTime(Math.max(0, info.timeToBurnStart))}`;
+            this.setText(
+                this.status,
+                `warp · burn in ${fmtTime(Math.max(0, info.timeToBurnStart))}`
+            );
         } else if (info.phase === 'aligning') {
-            this.status.textContent = 'aligning…';
+            this.setText(this.status, 'aligning…');
         } else if (info.phase === 'burning') {
-            this.status.textContent = `burning · left ${fmt(info.remainingDv)}`;
+            this.setText(this.status, `burning · left ${fmt(info.remainingDv)}`);
         } else {
-            this.status.textContent = `T− node ${fmtTime(Math.max(0, info.timeToNode))}`;
+            this.setText(this.status, `T− node ${fmtTime(Math.max(0, info.timeToNode))}`);
         }
         for (const axis of ['prograde', 'normal', 'radial'] as const) {
             const value = info.node[axis];
             const span = this.values.get(axis)!;
-            span.textContent = `${value >= 0 ? '+' : ''}${value.toFixed(0)} m/s`;
+            this.setText(span, `${value >= 0 ? '+' : ''}${value.toFixed(0)} m/s`);
         }
-        this.dvLine.textContent = `Δv ${fmt(info.forecast.dv)} · burn ${fmtTime(
-            info.forecast.burnDuration
-        )}`;
-        this.orbitLine.textContent = `apo ${fmt(info.predictedApoapsis)} · peri ${fmt(
-            info.predictedPeriapsis
-        )}`;
+        this.setText(
+            this.dvLine,
+            `Δv ${fmt(info.forecast.dv)} · burn ${fmtTime(info.forecast.burnDuration)}`
+        );
+        this.setText(
+            this.orbitLine,
+            `apo ${fmt(info.predictedApoapsis)} · peri ${fmt(info.predictedPeriapsis)}`
+        );
 
         const locked = info.executing;
-        this.adjustButtons.forEach((b) => (b.disabled = locked));
-        this.executeButton.disabled =
-            locked || !(info.forecast.dv > 1e-6) || !info.forecast.burnDirection;
-        this.cancelButton.disabled = !locked;
-        this.deleteButton.disabled = locked;
+        this.adjustButtons.forEach((b) => this.setDisabled(b, locked));
+        this.setDisabled(
+            this.executeButton,
+            locked || !(info.forecast.dv > 1e-6) || !info.forecast.burnDirection
+        );
+        this.setDisabled(this.cancelButton, !locked);
+        this.setDisabled(this.deleteButton, locked);
     }
 
     dispose(): void {

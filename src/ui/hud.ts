@@ -42,10 +42,15 @@ export class Hud {
         bodyName: string,
         throttle: number,
         sasMode: string | null,
+        sasRefName: string | null = null,
         targetLine = '',
         maneuverLine = ''
     ): void {
-        const sasLabel = sasMode ? `   SAS ${sasMode.replaceAll('-', ' ').toUpperCase()}` : '';
+        const sasLabel = sasMode
+            ? `   SAS ${sasMode.replaceAll('-', ' ').toUpperCase()}${
+                  sasRefName ? ` @ ${sasRefName}` : ''
+              }`
+            : '';
         const warpLabel = warp >= 1000 ? `x${warp / 1000}k` : `x${warp}`;
         this.el.textContent =
             `body: ${bodyName}   warp: ${warpLabel}   thr: ${(throttle * 100).toFixed(0)}%${sasLabel}\n` +

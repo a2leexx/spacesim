@@ -8,6 +8,7 @@ import {
     integrateAttitude,
     integrateOmega,
     quatFromAxisAngle,
+    quatMul,
     quatRotate,
     type Quat,
     type ShipState,
@@ -22,7 +23,7 @@ import {
 } from './sim/maneuver';
 import type { Body } from './sim/body';
 import { RapierShip, SHIP_HALF_HEIGHT } from './physics/rapierShip';
-import { toRotating, toInertial, omegaVec } from './sim/rotation';
+import { toRotating, toInertial, omegaVec, quatConjugate, rotationQuat } from './sim/rotation';
 import { defaultCommand, type Command } from './ui/input';
 import { computeHud, type HudValues } from './ui/hud';
 import { surfaceHeight } from './sim/terrain/TerrainField';
@@ -31,7 +32,7 @@ import type { GameSave } from './save/gameSave';
 // Rapier owns the ship at x1 within a body's vicinity (velocity floating origin
 // keeps local speed small). Far cruise uses the float64 integrator (f32-safe).
 const SURFACE_ALT = 1e6;
-const FORECAST_INTERVAL = 0.25;
+const FORECAST_INTERVAL = 1;
 const ALIGN_DOT = 0.9998;
 const ALIGN_OMEGA = 0.05;
 const ZERO_DV = 1e-6;
@@ -158,7 +159,11 @@ export class Game {
             mass: SHIP_MASS,
             dragCoef: SHIP_DRAG_COEF,
         };
-        this.rapier.seed({ ...this.ship, r: localR, v: v3(0, 0, 0) });
+        const localAttitude = quatMul(
+            quatConjugate(rotationQuat(this.central.rotation, this.time)),
+            this.ship.attitude
+        );
+        this.rapier.seed({ ...this.ship, attitude: localAttitude, r: localR, v: v3(0, 0, 0) });
         this.rapier.buildGround(this.central, localR);
         this.rapierActive = true;
         this.sasTarget = this.ship.attitude;
@@ -341,7 +346,10 @@ export class Game {
                 this.sasMode = cmd.sasMode;
             }
         }
-        if (cmd.resetRef) this.refBody = null;
+        if (cmd.resetRef) {
+            this.refBody = null;
+            this.target = null;
+        }
 
         const dom = dominantBody(this.fullWorld, this.ship.r, this.time);
         this.central = dom;
@@ -463,7 +471,16 @@ export class Game {
                     dom.rotation,
                     this.time
                 );
-                this.rapier.seed({ ...this.ship, r: local.r, v: local.v });
+                const localAttitude = quatMul(
+                    quatConjugate(rotationQuat(dom.rotation, this.time)),
+                    this.ship.attitude
+                );
+                this.rapier.seed({
+                    ...this.ship,
+                    attitude: localAttitude,
+                    r: local.r,
+                    v: local.v,
+                });
                 this.rapier.buildGround(dom, local.r);
                 this.rapierActive = true;
                 this.rapierCentralId = dom.id;
@@ -493,7 +510,7 @@ export class Game {
             const world = toInertial(st.r, st.v, dom.rotation, this.time);
             this.ship.r = add(ppNew, world.r);
             this.ship.v = add(pvNew, world.v);
-            this.ship.attitude = st.attitude;
+            this.ship.attitude = quatMul(rotationQuat(dom.rotation, this.time), st.attitude);
             this.ship.omega = st.omega;
         } else {
             this.rapierActive = false;
