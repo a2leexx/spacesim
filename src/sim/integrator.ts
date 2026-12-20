@@ -52,7 +52,7 @@ export function leapfrogStep(
 }
 
 // dv/dt = -k|v|v has the exact solution v(dt) = v0 / (1 + k|v0|dt).
-function dragDecay(v: Vec3, k: number, dt: number): Vec3 {
+export function dragDecay(v: Vec3, k: number, dt: number): Vec3 {
     if (k <= 0) return v;
     return scale(v, 1 / (1 + k * len(v) * dt));
 }

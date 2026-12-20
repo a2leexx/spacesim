@@ -1,7 +1,8 @@
 import { add, scale, len, sub, type Vec3 } from './vec3';
 import { bodyPosition, bodyVelocity, dominantBody, type World } from './world';
 import { elementsFromState, type Elements } from './kepler';
-import { propagateTrajectory, type TrajectorySample } from './integrator';
+import type { TrajectorySample } from './integrator';
+import { propagateForecast } from './forecastTrajectory';
 import { orbitBasis, type OrbitBasis } from './sas';
 import { maxWarp, WARP_STEPS } from './timewarp';
 import type { ShipState } from './ship';
@@ -118,7 +119,7 @@ export function forecastCoast(
             : null;
     const t1 = dominantHorizonEnd(world, ship.r, ship.v, t0);
     const span = Math.max(t1 - t0, 1e-6);
-    const res = propagateTrajectory(world, ship, t0, t1, {
+    const res = propagateForecast(world, ship, t0, t1, {
         sampleInterval: span / 512,
         maxSubsteps: MAX_FORECAST_SUBSTEPS,
     });
@@ -150,7 +151,7 @@ export function forecastManeuver(
     // Coast state at the node defines the orbital basis for the burn vector.
     const coastToNode =
         node.time > t0
-            ? propagateTrajectory(world, ship, t0, node.time, {
+            ? propagateForecast(world, ship, t0, node.time, {
                   maxSubsteps: MAX_FORECAST_SUBSTEPS,
               })
             : { r: ship.r, v: ship.v, t: t0, truncated: false };
@@ -215,7 +216,7 @@ export function forecastManeuver(
     let stateR = ship.r;
     let stateV = ship.v;
     if (burnStart > t0) {
-        const coast = propagateTrajectory(world, ship, t0, burnStart, {
+        const coast = propagateForecast(world, ship, t0, burnStart, {
             sampleInterval: (burnStart - t0) / 256,
             maxSubsteps: MAX_FORECAST_SUBSTEPS,
         });
@@ -249,7 +250,7 @@ export function forecastManeuver(
             continue;
         }
         const pieceShip = withState(burnShip, burnState.r, burnState.v);
-        const pieceRes = propagateTrajectory(world, pieceShip, piece.start, piece.end, {
+        const pieceRes = propagateForecast(world, pieceShip, piece.start, piece.end, {
             thrustAccel: burnThrust,
             maxStep: Math.max(burnDuration / 40, 1e-6),
             collect: true,
@@ -266,7 +267,7 @@ export function forecastManeuver(
     const postElements = relativeElements(world, node.refBodyId, burnState.r, burnState.v, burnEnd);
     const tEnd = dominantHorizonEnd(world, burnState.r, burnState.v, burnEnd);
     if (tEnd > burnEnd) {
-        const post = propagateTrajectory(
+        const post = propagateForecast(
             world,
             withState(burnShip, burnState.r, burnState.v),
             burnEnd,
