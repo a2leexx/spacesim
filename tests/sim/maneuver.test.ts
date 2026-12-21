@@ -217,6 +217,32 @@ describe('forecastManeuver', () => {
             Math.abs(dot(mixed.basis.normal, mixed.burnDirection!) - 1 / Math.sqrt(3))
         ).toBeLessThan(1e-3);
     });
+
+    it('uses a radial axis perpendicular to prograde and normal for maneuvers', () => {
+        const world = oneBodyWorld();
+        const ship = circularShip();
+        ship.v = v3(300, Math.sqrt(MU / (R + 200e3)), 0); // nonzero radial velocity
+        const fm = forecastManeuver(world, ship, 0, {
+            refBodyId: '1a',
+            time: 300,
+            prograde: 0,
+            normal: 100,
+            radial: 100,
+        })!;
+        const b = fm.basis;
+        const expected = {
+            x: b.prograde.y * b.normal.z - b.prograde.z * b.normal.y,
+            y: b.prograde.z * b.normal.x - b.prograde.x * b.normal.z,
+            z: b.prograde.x * b.normal.y - b.prograde.y * b.normal.x,
+        };
+        expect(b.radial.x).toBeCloseTo(expected.x, 9);
+        expect(b.radial.y).toBeCloseTo(expected.y, 9);
+        expect(b.radial.z).toBeCloseTo(expected.z, 9);
+        expect(dot(b.radial, b.prograde)).toBeCloseTo(0, 9);
+        expect(dot(b.radial, b.normal)).toBeCloseTo(0, 9);
+        expect(dot(fm.burnDirection!, b.radial)).toBeCloseTo(1 / Math.sqrt(2), 9);
+        expect(dot(fm.burnDirection!, b.normal)).toBeCloseTo(1 / Math.sqrt(2), 9);
+    });
 });
 
 describe('forecast horizon across reference bodies', () => {

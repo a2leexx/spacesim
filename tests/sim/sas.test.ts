@@ -33,6 +33,28 @@ describe('orbitSasTarget', () => {
         expect(actual.z).toBeCloseTo(velocity.z, 9);
     });
 
+    it('derives radial axes as prograde x normal, perpendicular to velocity', () => {
+        const r = v3(1, 0, 0);
+        const velocity = norm(v3(1, 2, 0));
+        const radialOut = nose('radial-out', r, velocity);
+        const radialIn = nose('radial-in', r, velocity);
+        const normal = norm(v3(0, 0, 1));
+        const expected = {
+            x: velocity.y * normal.z - velocity.z * normal.y,
+            y: velocity.z * normal.x - velocity.x * normal.z,
+            z: velocity.x * normal.y - velocity.y * normal.x,
+        };
+        expect(radialOut.x).toBeCloseTo(expected.x, 9);
+        expect(radialOut.y).toBeCloseTo(expected.y, 9);
+        expect(radialOut.z).toBeCloseTo(expected.z, 9);
+        expect(
+            radialOut.x * velocity.x + radialOut.y * velocity.y + radialOut.z * velocity.z
+        ).toBeCloseTo(0, 9);
+        expect(radialOut.x).toBeCloseTo(-radialIn.x, 9);
+        expect(radialOut.y).toBeCloseTo(-radialIn.y, 9);
+        expect(radialOut.z).toBeCloseTo(-radialIn.z, 9);
+    });
+
     it('returns null for a degenerate orbit basis', () => {
         expect(orbitSasTarget('normal', v3(1, 0, 0), v3(2, 0, 0))).toBeNull();
         expect(orbitSasTarget('prograde', v3(0, 0, 0), v3(0, 1, 0))).toBeNull();

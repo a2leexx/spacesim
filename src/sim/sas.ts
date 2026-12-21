@@ -32,11 +32,11 @@ function quatFromBasis(x: Vec3, y: Vec3, z: Vec3): Quat {
 
 export function orbitBasis(r: Vec3, v: Vec3): OrbitBasis | null {
     if (len(r) === 0 || len(v) === 0 || len(cross(r, v)) === 0) return null;
-    return {
-        prograde: norm(v),
-        normal: norm(cross(r, v)),
-        radial: norm(r),
-    };
+    const prograde = norm(v);
+    const normal = norm(cross(r, v));
+    // Orbital radial axis is perpendicular to velocity in the orbital plane.
+    const radial = norm(cross(prograde, normal));
+    return { prograde, normal, radial };
 }
 
 export function orbitSasTarget(mode: OrbitSasMode, r: Vec3, v: Vec3): Quat | null {
