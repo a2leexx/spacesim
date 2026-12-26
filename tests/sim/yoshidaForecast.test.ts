@@ -1,9 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { dot, len, sub, v3 } from '../../src/sim/vec3';
-import { createWorld, type World } from '../../src/sim/world';
+import {
+    bodyPosition,
+    bodyVelocity,
+    createWorld,
+    dominantBody,
+    type World,
+} from '../../src/sim/world';
 import type { Atmosphere, Body } from '../../src/sim/body';
 import { IDENTITY_QUAT, type ShipState } from '../../src/sim/ship';
 import { meanMotion, propagate, type Elements } from '../../src/sim/kepler';
+import { leapfrogStep } from '../../src/sim/integrator';
+import { accelerationAt } from '../../src/sim/gravity';
+import { createUniverseWorld } from '../../src/content/world';
 import { propagateForecastYoshida } from '../../src/sim/yoshidaForecast';
 
 const MU = 3.986e12;
@@ -139,6 +148,46 @@ describe('propagateForecastYoshida', () => {
             expect(len(s.r)).toBeGreaterThan(R - 1);
         }
         expect(res.truncated).toBe(true);
+    });
+
+    it('re-anchors dom across Hill escape and follows inertial world reference', () => {
+        const world = createUniverseWorld();
+        const p = world.byId.get('1a')!;
+        const bp = bodyPosition(world, p.id, 0);
+        const bv = bodyVelocity(world, p.id, 0);
+        const rStart = 1.2e6;
+        const ship: ShipState = {
+            r: v3(bp.x + rStart, bp.y, bp.z),
+            v: v3(bv.x, bv.y + 3200, bv.z), // above local escape, crosses planet Hill sphere
+            attitude: IDENTITY_QUAT,
+            omega: v3(0, 0, 0),
+            throttle: 0,
+            thrustAccel: 0,
+            mass: 1000,
+            dragCoef: 0,
+        };
+        const duration = 8 * 3600;
+        const res = propagateForecastYoshida(world, ship, 0, duration, {
+            stepFraction: 0.004,
+            maxSubsteps: 100000,
+        });
+
+        // Independent reference in a fixed inertial world frame (no moving origin).
+        let refR = ship.r;
+        let refV = ship.v;
+        let rt = 0;
+        while (rt < duration - 1e-9) {
+            const dt = Math.min(0.5, duration - rt);
+            ({ r: refR, v: refV } = leapfrogStep(refR, refV, rt, dt, (rr, tt) =>
+                accelerationAt(world, rr, tt)
+            ));
+            rt += dt;
+        }
+
+        expect(dominantBody(world, res.r, res.t).id).not.toBe(p.id);
+        expect(res.dominantBodySwitches).toBeGreaterThan(0);
+        expect(res.truncated).toBe(false);
+        expect(len(sub(res.r, refR))).toBeLessThan(60e3);
     });
 
     it('rejects non-positive step fractions and respects maxSubsteps', () => {
