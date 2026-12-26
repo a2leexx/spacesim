@@ -245,6 +245,35 @@ describe('forecastManeuver', () => {
     });
 });
 
+describe('explicit forecast horizon', () => {
+    it('overrides coast horizon with a fixed duration and reaches its end', () => {
+        const world = oneBodyWorld();
+        const ship = circularShip();
+        const duration = 3600;
+        const fc = forecastCoast(world, ship, 0, '1a', duration)!;
+        expect(fc).not.toBeNull();
+        expect(fc.t1).toBeCloseTo(duration, 9);
+        expect(fc.truncated).toBe(false);
+        expect(fc.samples[fc.samples.length - 1].t).toBeCloseTo(duration, 6);
+    });
+
+    it('extends the post-burn coast to the chosen duration', () => {
+        const world = oneBodyWorld();
+        const ship = circularShip();
+        const duration = 3600;
+        const fm = forecastManeuver(
+            world,
+            ship,
+            0,
+            { refBodyId: '1a', time: 1200, prograde: 30, normal: 0, radial: 0 },
+            duration
+        )!;
+        expect(fm).not.toBeNull();
+        expect(fm.truncated).toBe(false);
+        expect(fm.samples[fm.samples.length - 1].t).toBeCloseTo(fm.burnEnd + duration, 3);
+    });
+});
+
 describe('forecast horizon across reference bodies', () => {
     function moonOrbitShip(world: World): { ship: ShipState; period: number } {
         const moon = world.byId.get('1a-1')!;

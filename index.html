@@ -262,11 +262,125 @@
                 background: rgba(60, 110, 180, 0.75);
                 border-color: #9ecbff;
             }
+            .approach-panel {
+                position: fixed;
+                top: 12px;
+                right: 12px;
+                z-index: 7;
+                display: none;
+                flex-direction: column;
+                gap: 5px;
+                width: 360px;
+                max-height: 50vh;
+                padding: 10px 12px;
+                color: #cfe3ff;
+                background: rgba(12, 18, 28, 0.84);
+                border: 1px solid rgba(120, 160, 210, 0.4);
+                border-radius: 10px;
+                font:
+                    11px/1.4 ui-monospace,
+                    monospace;
+                pointer-events: auto;
+                user-select: none;
+                -webkit-user-select: none;
+            }
+            .approach-panel.open {
+                display: flex;
+            }
+            .approach-title {
+                font-weight: 600;
+                color: #ffdd66;
+                letter-spacing: 0.04em;
+            }
+            .approach-select-row {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 8px;
+                color: #9fb4cc;
+            }
+            .approach-select {
+                flex: 1;
+                max-width: 240px;
+                color: #cfe3ff;
+                background: rgba(30, 44, 64, 0.9);
+                border: 1px solid rgba(120, 160, 210, 0.5);
+                border-radius: 5px;
+                font: inherit;
+                padding: 2px 4px;
+            }
+            .approach-input {
+                color: #cfe3ff;
+                background: rgba(30, 44, 64, 0.9);
+                border: 1px solid rgba(120, 160, 210, 0.5);
+                border-radius: 5px;
+                font: inherit;
+                padding: 3px 6px;
+            }
+            .approach-input.invalid {
+                border-color: #ff6b6b;
+            }
+            .approach-status {
+                color: #ffb454;
+                font-size: 10px;
+            }
+            .approach-status:empty {
+                display: none;
+            }
+            .approach-list {
+                display: flex;
+                flex-direction: column;
+                gap: 2px;
+                overflow-y: auto;
+            }
+            .approach-section {
+                margin-top: 3px;
+                font-weight: 600;
+            }
+            .approach-section.coast {
+                color: #44ff88;
+            }
+            .approach-section.maneuver {
+                color: #ffa040;
+            }
+            .approach-row {
+                padding: 2px 4px;
+                color: #cfe3ff;
+                text-align: left;
+                white-space: nowrap;
+                background: transparent;
+                border: 1px solid transparent;
+                border-radius: 4px;
+                font: inherit;
+                cursor: pointer;
+            }
+            .approach-row.coast {
+                color: #a9f5c1;
+            }
+            .approach-row.maneuver {
+                color: #ffd0a3;
+            }
+            .approach-row.warn {
+                color: #ff6b6b;
+            }
+            .approach-row.selected {
+                background: rgba(70, 110, 165, 0.45);
+                border-color: rgba(160, 205, 255, 0.7);
+            }
+            .approach-empty {
+                padding-left: 4px;
+                color: #6f8299;
+            }
             @media (pointer: coarse) {
                 .maneuver-panel {
                     top: 58px;
                     right: 8px;
                     width: 204px;
+                    padding: 8px;
+                }
+                .approach-panel {
+                    right: 8px;
+                    width: 320px;
                     padding: 8px;
                 }
             }

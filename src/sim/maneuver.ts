@@ -107,7 +107,8 @@ export function forecastCoast(
     world: World,
     ship: ShipState,
     t0: number,
-    refBodyId: string
+    refBodyId: string,
+    horizonDuration?: number | null
 ): CoastForecast | null {
     const ref = world.byId.get(refBodyId);
     if (!ref || !(ref.mu > 0)) return null;
@@ -117,7 +118,10 @@ export function forecastCoast(
         len(rRel) > 0 && len(vRel) > 0
             ? finiteElements(elementsFromState(rRel, vRel, ref.mu))
             : null;
-    const t1 = dominantHorizonEnd(world, ship.r, ship.v, t0);
+    const t1 =
+        horizonDuration && horizonDuration > 0
+            ? t0 + horizonDuration
+            : dominantHorizonEnd(world, ship.r, ship.v, t0);
     const span = Math.max(t1 - t0, 1e-6);
     const res = propagateForecast(world, ship, t0, t1, {
         sampleInterval: span / 512,
@@ -133,7 +137,8 @@ export function forecastManeuver(
     world: World,
     ship: ShipState,
     t0: number,
-    node: ManeuverNode
+    node: ManeuverNode,
+    horizonDuration?: number | null
 ): ManeuverForecast | null {
     const ref = world.byId.get(node.refBodyId);
     if (!ref || !(ref.mu > 0)) return null;
@@ -176,7 +181,7 @@ export function forecastManeuver(
     const burnReference = basis.radial;
 
     if (!burnDirection) {
-        const coast = forecastCoast(world, ship, t0, node.refBodyId);
+        const coast = forecastCoast(world, ship, t0, node.refBodyId, horizonDuration);
         if (!coast) return null;
         const postElements = relativeElements(
             world,
@@ -265,7 +270,10 @@ export function forecastManeuver(
 
     // 3. Coast after the burn to the display horizon.
     const postElements = relativeElements(world, node.refBodyId, burnState.r, burnState.v, burnEnd);
-    const tEnd = dominantHorizonEnd(world, burnState.r, burnState.v, burnEnd);
+    const tEnd =
+        horizonDuration && horizonDuration > 0
+            ? burnEnd + horizonDuration
+            : dominantHorizonEnd(world, burnState.r, burnState.v, burnEnd);
     if (tEnd > burnEnd) {
         const post = propagateForecast(
             world,

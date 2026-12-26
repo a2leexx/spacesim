@@ -181,6 +181,10 @@ export class ManeuverPanel {
         this.setDisabled(this.deleteButton, locked);
     }
 
+    get element(): HTMLElement {
+        return this.root;
+    }
+
     dispose(): void {
         this.root.remove();
     }

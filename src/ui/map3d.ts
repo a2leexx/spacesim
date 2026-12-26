@@ -14,6 +14,8 @@ import { systemStar } from '../render/atmosphereView';
 import { forecastCoast, type CoastForecast, type ManeuverForecast } from '../sim/maneuver';
 import type { TrajectorySample } from '../sim/integrator';
 import { ManeuverPanel, type ManeuverAxis } from './maneuverPanel';
+import { ApproachPanel, type ApproachRowView } from './approachPanel';
+import { findClosestApproaches, type ClosestApproach } from '../sim/closestApproach';
 import type { Game, ManeuverInfo } from '../game';
 import type { Body } from '../sim/body';
 import type { SurfaceMaterialProvider } from '../render/bodiesView';
@@ -67,6 +69,13 @@ function makeLabel(name: string): THREE.Sprite {
     return sprite;
 }
 
+interface ApproachVisual {
+    marker: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
+    label: THREE.Sprite;
+    approach: ClosestApproach;
+    kind: 'coast' | 'maneuver';
+}
+
 interface DragState {
     axis: ManeuverAxis;
     pointerId: number;
@@ -91,13 +100,24 @@ export class Map3DView {
     private coastForecast: CoastForecast | null = null;
     private coastRefId = '';
     private coastLastRefreshMs = 0;
+    private coastApproaches: ClosestApproach[] = [];
+    private maneuverApproaches: ClosestApproach[] = [];
+    private maneuverApproachesRef: ManeuverForecast | null = null;
+    private frameChoice = 'hud';
+    private approachBodyFilter: string | null = null;
+    private forecastHorizonDuration: number | null = null;
+    private selectedApproachKey: string | null = null;
+    private approachVisuals = new Map<string, ApproachVisual>();
+    private approachMarkersGroup = new THREE.Group();
     private maneuverPath: THREE.Line | null = null;
     private maneuverForecastRef: ManeuverForecast | null = null;
+    private maneuverPathFrameId = '';
     private nodeMarker: THREE.Mesh;
     private handlesGroup = new THREE.Group();
     private axisLines = new Map<ManeuverAxis, THREE.Line>();
     private handleKnobs: { axis: ManeuverAxis; sign: 1 | -1; mesh: THREE.Mesh }[] = [];
     private panel: ManeuverPanel;
+    private approachPanel: ApproachPanel;
     private drag: DragState | null = null;
     private pressStart: { x: number; y: number; pointerId: number } | null = null;
     private suppressClick = false;
@@ -180,6 +200,7 @@ export class Map3DView {
             }
         }
         this.handlesGroup.visible = false;
+        this.scene.add(this.approachMarkersGroup);
 
         this.panel = new ManeuverPanel(container, {
             adjust: (axis, delta) => {
@@ -194,6 +215,24 @@ export class Map3DView {
             },
             remove: () => {
                 this.game?.clearManeuver();
+            },
+        });
+
+        this.approachPanel = new ApproachPanel(container, this.panel.element, {
+            onFrameChange: (choice) => {
+                this.frameChoice = choice;
+            },
+            onBodyFilterChange: (bodyId) => {
+                this.approachBodyFilter = bodyId;
+                this.selectedApproachKey = null;
+            },
+            onHorizonChange: (duration) => {
+                this.forecastHorizonDuration = duration;
+                this.coastLastRefreshMs = -Infinity;
+                this.game?.setForecastHorizonDuration(duration);
+            },
+            onSelect: (key) => {
+                this.selectedApproachKey = this.selectedApproachKey === key ? null : key;
             },
         });
 
@@ -229,6 +268,8 @@ export class Map3DView {
         // Otherwise wheel/gesture input drives the flight and map cameras at once.
         this.controls.enabled = v;
         this.help.style.display = v ? 'block' : 'none';
+        this.approachPanel.setVisible(v);
+        this.approachMarkersGroup.visible = v;
         if (!v) {
             this.endDrag();
             this.pressStart = null;
@@ -305,14 +346,22 @@ export class Map3DView {
         }
         this.coastLastRefreshMs = nowMs;
         this.coastRefId = refId;
-        const forecast = forecastCoast(game.fullWorld, game.ship, game.time, refId);
+        const forecast = forecastCoast(
+            game.fullWorld,
+            game.ship,
+            game.time,
+            refId,
+            this.forecastHorizonDuration
+        );
         if (!forecast || forecast.samples.length < 2) {
             this.coastForecast = null;
+            this.coastApproaches = [];
             this.disposeLine(this.shipOrbit);
             this.shipOrbit = null;
             return;
         }
         this.coastForecast = forecast;
+        this.coastApproaches = findClosestApproaches(game.fullWorld, forecast.samples);
         this.disposeLine(this.shipOrbit);
         this.shipOrbit = this.buildPathLine(
             forecast.samples,
@@ -324,10 +373,13 @@ export class Map3DView {
         if (this.shipOrbit) this.scene.add(this.shipOrbit);
     }
 
-    private refreshManeuverPath(info: ManeuverInfo, world: World): void {
+    private refreshManeuverPath(info: ManeuverInfo, world: World, displayRefId: string): void {
         const forecast = info.forecast;
-        if (this.maneuverForecastRef === forecast) return;
+        if (this.maneuverForecastRef === forecast && this.maneuverPathFrameId === displayRefId) {
+            return;
+        }
         this.maneuverForecastRef = forecast;
+        this.maneuverPathFrameId = displayRefId;
         this.disposeLine(this.maneuverPath);
         this.maneuverPath = null;
         if (forecast.burnDirection && forecast.dv > 1e-6) {
@@ -335,7 +387,7 @@ export class Map3DView {
             this.maneuverPath = this.buildPathLine(
                 afterBurnStart,
                 world,
-                forecast.refBodyId,
+                displayRefId,
                 0xffa040,
                 false
             );
@@ -357,7 +409,8 @@ export class Map3DView {
         info: ManeuverInfo | null,
         world: World,
         time: number,
-        focusPos: Vec3
+        focusPos: Vec3,
+        displayRefId: string
     ): void {
         if (!info) {
             this.nodeMarker.visible = false;
@@ -365,16 +418,17 @@ export class Map3DView {
             this.disposeLine(this.maneuverPath);
             this.maneuverPath = null;
             this.maneuverForecastRef = null;
+            this.maneuverPathFrameId = '';
             return;
         }
-        this.refreshManeuverPath(info, world);
+        this.refreshManeuverPath(info, world, displayRefId);
         const f = info.forecast;
-        const refRel = sub(bodyPosition(world, f.refBodyId, time), focusPos);
+        const refRel = sub(bodyPosition(world, displayRefId, time), focusPos);
         if (this.maneuverPath) {
             this.setVec(this.maneuverPath, refRel);
         }
 
-        const nodeLocal = sub(f.nodeWorld, bodyPosition(world, f.refBodyId, info.node.time));
+        const nodeLocal = sub(f.nodeWorld, bodyPosition(world, displayRefId, info.node.time));
         const nodePos = add(refRel, nodeLocal);
         const nodeDist = this.camera.position.distanceTo(
             new THREE.Vector3(nodePos.x, nodePos.y, nodePos.z)
@@ -406,6 +460,111 @@ export class Map3DView {
             this.setVec(knob.mesh, p);
             knob.mesh.scale.setScalar(knobScale);
         }
+    }
+
+    private resolveDisplayRef(game: Game): Body {
+        if (this.frameChoice === 'target') return game.target ?? game.hudRef();
+        if (this.frameChoice !== 'hud') {
+            return game.fullWorld.byId.get(this.frameChoice) ?? game.hudRef();
+        }
+        return game.hudRef();
+    }
+
+    private updateApproachOverlays(
+        game: Game,
+        displayRef: Body,
+        focusPos: Vec3,
+        info: ManeuverInfo | null
+    ): void {
+        const world = game.fullWorld;
+        const filter = (list: ClosestApproach[]): ClosestApproach[] =>
+            this.approachBodyFilter
+                ? list.filter((a) => a.bodyId === this.approachBodyFilter)
+                : list;
+        const coast = filter(this.coastApproaches);
+        const maneuver = info ? filter(this.maneuverApproaches) : null;
+
+        const desired = new Map<
+            string,
+            { approach: ClosestApproach; kind: 'coast' | 'maneuver' }
+        >();
+        for (const approach of coast) {
+            desired.set(`coast:${approach.bodyId}`, { approach, kind: 'coast' });
+        }
+        for (const approach of maneuver ?? []) {
+            desired.set(`maneuver:${approach.bodyId}`, { approach, kind: 'maneuver' });
+        }
+
+        for (const [key, visual] of this.approachVisuals) {
+            if (desired.has(key)) continue;
+            this.approachMarkersGroup.remove(visual.marker, visual.label);
+            visual.marker.geometry.dispose();
+            visual.marker.material.dispose();
+            (visual.label.material as THREE.SpriteMaterial).map?.dispose();
+            visual.label.material.dispose();
+            this.approachVisuals.delete(key);
+        }
+
+        const refPosNow = bodyPosition(world, displayRef.id, game.time);
+        const refRelNow = sub(refPosNow, focusPos);
+        for (const [key, entry] of desired) {
+            let visual = this.approachVisuals.get(key);
+            if (!visual) {
+                const color = entry.kind === 'coast' ? 0x44ff88 : 0xffa040;
+                const marker = new THREE.Mesh(
+                    new THREE.SphereGeometry(1, 12, 8),
+                    new THREE.MeshBasicMaterial({ color, wireframe: entry.kind === 'coast' })
+                );
+                const name = world.byId.get(entry.approach.bodyId)?.name ?? entry.approach.bodyId;
+                const label = makeLabel(name);
+                this.approachMarkersGroup.add(marker, label);
+                visual = { marker, label, approach: entry.approach, kind: entry.kind };
+                this.approachVisuals.set(key, visual);
+            }
+            visual.approach = entry.approach;
+            const offsetAtEpoch = sub(
+                entry.approach.position,
+                bodyPosition(world, displayRef.id, entry.approach.time)
+            );
+            const pos = add(refRelNow, offsetAtEpoch);
+            const p = new THREE.Vector3(pos.x, pos.y, pos.z);
+            const camDist = this.camera.position.distanceTo(p);
+            const baseScale = camDist * 0.007;
+            const s = key === this.selectedApproachKey ? baseScale * 1.8 : baseScale;
+            visual.marker.scale.setScalar(s);
+            this.setVec(visual.marker, pos);
+            visual.label.scale.set(s * 8, s * 2, 1);
+            visual.label.position.set(pos.x + s * 4, pos.y + s * 2, pos.z);
+        }
+
+        const toRow = (kind: 'coast' | 'maneuver', a: ClosestApproach): ApproachRowView => ({
+            key: `${kind}:${a.bodyId}`,
+            name: world.byId.get(a.bodyId)?.name ?? a.bodyId,
+            altitude: a.altitude,
+            timeUntil: a.time - game.time,
+            relativeSpeed: a.relativeSpeed,
+        });
+        this.approachPanel.update(
+            world.bodies.map((b) => ({ id: b.id, name: b.name })),
+            game.target !== null,
+            this.frameChoice,
+            this.approachBodyFilter,
+            coast.map((a) => toRow('coast', a)),
+            maneuver ? maneuver.map((a) => toRow('maneuver', a)) : null,
+            this.selectedApproachKey,
+            Boolean(this.coastForecast?.truncated || info?.forecast.truncated)
+        );
+    }
+
+    private clearApproachVisuals(): void {
+        for (const visual of this.approachVisuals.values()) {
+            this.approachMarkersGroup.remove(visual.marker, visual.label);
+            visual.marker.geometry.dispose();
+            visual.marker.material.dispose();
+            (visual.label.material as THREE.SpriteMaterial).map?.dispose();
+            visual.label.material.dispose();
+        }
+        this.approachVisuals.clear();
     }
 
     update(game: Game): void {
@@ -493,18 +652,28 @@ export class Map3DView {
         );
         this.shipMesh.scale.setScalar(shipDist * 0.008);
 
-        // Numeric coast trajectory relative to HUD reference.
-        const ref = game.hudRef();
-        const refRel = sub(bodyPosition(world, ref.id, game.time), focusPos);
-        this.refreshCoast(game, ref.id, performance.now());
+        // Forecast trajectory and overlays in the selected display frame.
+        const displayRef = this.resolveDisplayRef(game);
+        const refRel = sub(bodyPosition(world, displayRef.id, game.time), focusPos);
+        this.refreshCoast(game, displayRef.id, performance.now());
         if (this.shipOrbit) {
             this.setVec(this.shipOrbit, refRel);
         }
 
         // Maneuver forecast overlay, node marker and handles.
         const info = game.maneuverInfo();
-        this.updateManeuverVisuals(info, world, game.time, focusPos);
-        this.panel.update(info, ref.name);
+        this.updateManeuverVisuals(info, world, game.time, focusPos, displayRef.id);
+        this.panel.update(info, game.hudRef().name);
+
+        const forecast = info?.forecast ?? null;
+        if (this.maneuverApproachesRef !== forecast) {
+            this.maneuverApproachesRef = forecast;
+            const samples = forecast
+                ? forecast.samples.filter((s) => s.t >= forecast.burnStart - 1e-6)
+                : [];
+            this.maneuverApproaches = findClosestApproaches(world, samples);
+        }
+        this.updateApproachOverlays(game, displayRef, focusPos, info);
 
         // Target ring
         if (game.target) {
@@ -610,15 +779,9 @@ export class Map3DView {
         if (!maneuver || this.game.maneuverExecuting) return;
         const info = this.game.maneuverInfo();
         if (!info) return;
-        const game = this.game;
-        const world = game.fullWorld;
-        const focusPos = bodyPosition(world, this.focusId, game.time);
         const f = info.forecast;
-        const refRel = sub(bodyPosition(world, f.refBodyId, game.time), focusPos);
-        const nodePos = add(
-            refRel,
-            sub(f.nodeWorld, bodyPosition(world, f.refBodyId, info.node.time))
-        );
+        const nodePosVec = this.nodeMarker.position;
+        const nodePos = { x: nodePosVec.x, y: nodePosVec.y, z: nodePosVec.z };
         const nodeDist = this.camera.position.distanceTo(
             new THREE.Vector3(nodePos.x, nodePos.y, nodePos.z)
         );
@@ -757,7 +920,9 @@ export class Map3DView {
         }
         this.disposeLine(this.shipOrbit);
         this.disposeLine(this.maneuverPath);
+        this.clearApproachVisuals();
         this.panel.dispose();
+        this.approachPanel.dispose();
         this.help.remove();
         window.removeEventListener('resize', this.onResize);
     }

@@ -104,6 +104,7 @@ export class Game {
     private forecast: ManeuverForecast | null = null;
     private forecastSignature = '';
     private forecastAge = 0;
+    private forecastHorizonDuration: number | null = null;
     private autopilotPhase: ManeuverPhase = 'planning';
     private activeBurn: ActiveBurn | null = null;
 
@@ -184,7 +185,7 @@ export class Game {
             return;
         }
         if (this.maneuverExecuting && !force) return;
-        const sig = this.nodeSignature(this.maneuver);
+        const sig = `${this.nodeSignature(this.maneuver)}|h:${this.forecastHorizonDuration ?? 'auto'}`;
         if (
             !force &&
             this.forecast &&
@@ -195,7 +196,18 @@ export class Game {
         }
         this.forecastAge = 0;
         this.forecastSignature = sig;
-        this.forecast = forecastManeuver(this.fullWorld, this.ship, this.time, this.maneuver);
+        this.forecast = forecastManeuver(
+            this.fullWorld,
+            this.ship,
+            this.time,
+            this.maneuver,
+            this.forecastHorizonDuration
+        );
+    }
+
+    setForecastHorizonDuration(duration: number | null): void {
+        this.forecastHorizonDuration = duration;
+        this.refreshForecast(true);
     }
 
     executeManeuver(): boolean {
