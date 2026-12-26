@@ -17,11 +17,14 @@ export function surfaceDirection(kind: SurfaceGeometryKind): string {
     return 'normalize(position)';
 }
 
-function baseMaterial(vertexColors: boolean): THREE.MeshStandardMaterial {
+function baseMaterial(
+    vertexColors: boolean,
+    kind: SurfaceGeometryKind
+): THREE.MeshStandardMaterial {
     return new THREE.MeshStandardMaterial({
         color: 0xffffff,
         roughness: 1,
-        side: THREE.DoubleSide,
+        side: kind === 'sphere' ? THREE.FrontSide : THREE.DoubleSide,
         vertexColors,
     });
 }
@@ -30,7 +33,7 @@ export function createProceduralSurfaceMaterial(
     body: Body,
     kind: SurfaceGeometryKind
 ): THREE.MeshStandardMaterial {
-    const material = baseMaterial(true);
+    const material = baseMaterial(true, kind);
     const permTexture = permutationTexture(body);
     material.onBeforeCompile = (shader) => {
         shader.uniforms.uPerm = { value: permTexture };
@@ -59,7 +62,7 @@ function createBakedMaterial(
     kind: SurfaceGeometryKind,
     target: THREE.WebGLCubeRenderTarget
 ): THREE.MeshStandardMaterial {
-    const material = baseMaterial(false);
+    const material = baseMaterial(false, kind);
     material.customProgramCacheKey = () => `planet-surface-cubemap-${kind}`;
     material.onBeforeCompile = (shader) => {
         shader.uniforms.uSurfaceMap = { value: target.texture };

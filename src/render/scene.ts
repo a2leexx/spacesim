@@ -58,7 +58,7 @@ export class SceneManager {
         container.appendChild(this.renderer.domElement);
 
         this.scene = new THREE.Scene();
-        this.scene.background = new THREE.Color(0x000005);
+        this.scene.background = new THREE.Color(0x000000);
         this.starScene = new THREE.Scene();
         this.camera = new THREE.PerspectiveCamera(
             60,
@@ -98,7 +98,6 @@ export class SceneManager {
             );
         };
 
-        this.scene.add(new THREE.AmbientLight(0xffffff, 0.1));
         this.sun = new THREE.DirectionalLight(0xffffff, 1.5);
         this.scene.add(this.sun);
         this.scene.add(this.sun.target);
