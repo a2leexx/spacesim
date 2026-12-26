@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { add, len, sub, v3 } from '../../src/sim/vec3';
-import { createWorld } from '../../src/sim/world';
+import { len, sub, v3 } from '../../src/sim/vec3';
+import { bodyPosition, bodyVelocity, createWorld } from '../../src/sim/world';
 import type { Body } from '../../src/sim/body';
-import type { ShipState } from '../../src/sim/ship';
+import { IDENTITY_QUAT, type ShipState } from '../../src/sim/ship';
 import { elementsFromState, meanMotion } from '../../src/sim/kepler';
-import { adaptiveForecastStep, propagateForecast } from '../../src/sim/forecastTrajectory';
+import { createUniverseWorld } from '../../src/content/world';
+import { propagateForecast } from '../../src/sim/forecastTrajectory';
+import { propagateForecastYoshida } from '../../src/sim/yoshidaForecast';
 
 const MU = 3.986e12;
 const R = 6.371e5;
@@ -39,34 +41,69 @@ function circularShip(altitude = 200e3): ShipState {
     };
 }
 
-describe('adaptiveForecastStep', () => {
-    it('refines the step as local acceleration grows', () => {
-        const v = v3(0, 1000, 0);
-        const r = v3(1e6, 0, 0);
-        const weak = adaptiveForecastStep(v3(1, 0, 0), v, r);
-        const strong = adaptiveForecastStep(v3(10, 0, 0), v, r);
-        expect(strong).toBeLessThan(weak);
+describe('horizon-independent local stepping', () => {
+    it('produces identical early trajectory states regardless of total horizon', () => {
+        const world = oneBodyWorld();
+        const ship = circularShip();
+        const period = (2 * Math.PI) / meanMotion(MU, R + 200e3);
+        const shortRun = propagateForecast(world, ship, 0, period, { collect: true });
+        const longRun = propagateForecast(world, ship, 0, 20 * period, { collect: true });
+
+        expect(longRun.truncated).toBe(false);
+        expect(longRun.samples.length).toBeGreaterThan(shortRun.samples.length);
+        // Exclude the last partial block of shortRun, where dt is clipped to t1.
+        for (let i = 0; i < shortRun.samples.length - 20; i++) {
+            expect(len(sub(longRun.samples[i].r, shortRun.samples[i].r))).toBeLessThan(1e-6);
+        }
     });
 
-    it('stays finite at zero velocity and respects maxStep', () => {
-        const r = v3(1e6, 0, 0);
-        const stationary = adaptiveForecastStep(v3(0, -10, 0), v3(0, 0, 0), r);
-        expect(Number.isFinite(stationary)).toBe(true);
-        expect(stationary).toBeGreaterThan(0);
-        expect(adaptiveForecastStep(v3(100, 0, 0), v3(0, 1000, 0), r, 0.25)).toBeLessThanOrEqual(
-            0.25
-        );
-    });
+    it('keeps the steep planet orbit bounded on 5d/10d/15d horizons without false impacts', () => {
+        const world = createUniverseWorld();
+        const p = world.byId.get('1a')!;
+        const rPeri = p.radius + 104e3;
+        const rApo = p.radius + 6.93e6;
+        const e = (rApo - rPeri) / (rApo + rPeri);
+        const bp = bodyPosition(world, p.id, 0);
+        const bv = bodyVelocity(world, p.id, 0);
+        const vp = Math.sqrt((p.mu * (1 + e)) / rPeri);
+        const ship: ShipState = {
+            r: v3(bp.x + rPeri, bp.y, bp.z),
+            v: v3(bv.x, bv.y + vp, bv.z),
+            attitude: IDENTITY_QUAT,
+            omega: v3(0, 0, 0),
+            throttle: 0,
+            thrustAccel: 50,
+            mass: 1000,
+            dragCoef: 0.01,
+        };
 
-    it('allows large steps when acceleration vanishes', () => {
-        expect(adaptiveForecastStep(v3(0, 0, 0), v3(10, 0, 0), v3(1e6, 0, 0), 7)).toBe(7);
-        expect(adaptiveForecastStep(v3(0, 0, 0), v3(10, 0, 0), v3(1e6, 0, 0), Infinity)).toBe(
-            Infinity
-        );
+        const span10 = 10 * 86400;
+        const ref10 = propagateForecastYoshida(world, ship, 0, span10, {
+            stepFraction: 0.003,
+            maxSubsteps: 2_000_000,
+        });
+        expect(ref10.truncated).toBe(false);
+
+        for (const days of [5, 10, 15]) {
+            const span = days * 86400;
+            const res = propagateForecast(world, ship, 0, span, {
+                sampleInterval: span / 512,
+                maxSubsteps: 50000,
+            });
+            expect(res.truncated).toBe(false);
+            let maxRelR = 0;
+            for (const s of res.samples) {
+                maxRelR = Math.max(maxRelR, len(sub(s.r, bodyPosition(world, p.id, s.t))));
+            }
+            expect(maxRelR).toBeLessThan(20e6);
+            if (days === 10) {
+                expect(len(sub(res.r, ref10.r))).toBeLessThan(20e3);
+            }
+        }
     });
 });
 
-describe('propagateForecast (adaptive semi-implicit Euler)', () => {
+describe('propagateForecast (Yoshida-6 with Strang drag split)', () => {
     it('closes a circular orbit over one period without radial drift', () => {
         const world = oneBodyWorld();
         const ship = circularShip();
@@ -74,29 +111,24 @@ describe('propagateForecast (adaptive semi-implicit Euler)', () => {
         const period = (2 * Math.PI) / meanMotion(MU, r);
         const res = propagateForecast(world, ship, 0, period);
         expect(res.truncated).toBe(false);
-        expect(res.t).toBeCloseTo(period, 3);
-        const el = elementsFromState(sub(res.r, v3(0, 0, 0)), res.v, MU);
-        expect(Math.abs(el.a - r) / r).toBeLessThan(0.001);
-        expect(len(sub(res.r, ship.r)) / r).toBeLessThan(0.01);
+        expect(res.t).toBeCloseTo(period, 6);
+        const el = elementsFromState(res.r, res.v, MU);
+        expect(Math.abs(el.a - r) / r).toBeLessThan(1e-6);
+        expect(len(sub(res.r, ship.r)) / r).toBeLessThan(1e-5);
     });
 
-    it('takes more steps near periapsis than on a circular orbit of the same period', () => {
+    it('closes an eccentric orbit above the surface tightly over one period', () => {
         const world = oneBodyWorld();
-        const circular = circularShip();
-        const r = R + 200e3;
-        const period = (2 * Math.PI) / meanMotion(MU, r);
-        const circleRes = propagateForecast(world, circular, 0, period, { collect: true });
-
-        const eccShip = circularShip();
-        const peri = r * 0.6;
-        const a = r;
-        const e = 1 - peri / a;
-        const vPeri = Math.sqrt((MU * (1 + e)) / peri);
-        eccShip.r = v3(peri, 0, 0);
-        eccShip.v = v3(0, vPeri, 0);
-        const ellipseRes = propagateForecast(world, eccShip, 0, period, { collect: true });
-
-        expect(ellipseRes.samples.length).toBeGreaterThan(circleRes.samples.length);
+        const peri = R + 50e3;
+        const e = 0.5;
+        const a = peri / (1 - e);
+        const period = (2 * Math.PI) / meanMotion(MU, a);
+        const ship = circularShip();
+        ship.r = v3(peri, 0, 0);
+        ship.v = v3(0, Math.sqrt((MU * (1 + e)) / peri), 0);
+        const res = propagateForecast(world, ship, 0, period);
+        expect(res.truncated).toBe(false);
+        expect(len(sub(res.r, ship.r)) / peri).toBeLessThan(1e-5);
     });
 
     it('reports truncation when maxSubsteps is exhausted', () => {
@@ -107,34 +139,32 @@ describe('propagateForecast (adaptive semi-implicit Euler)', () => {
         expect(res.t).toBeLessThan(10000);
     });
 
-    it('keeps an orbital upper bound when the net acceleration vanishes', () => {
+    it('honors maxStep and keeps samples ordered on long horizons', () => {
         const world = oneBodyWorld();
         const ship = circularShip();
-        // Cancel gravity with a constant thrust so the local acceleration is zero.
-        const r = ship.r;
-        const rMag = len(r);
-        const cancel = v3((r.x * MU) / rMag ** 3, (r.y * MU) / rMag ** 3, (r.z * MU) / rMag ** 3);
-        ship.v = v3(0, 0, 0);
-        const res = propagateForecast(world, ship, 0, 100, {
-            thrustAccel: () => cancel,
-            collect: true,
+        const period = (2 * Math.PI) / meanMotion(MU, R + 200e3);
+        const capped = propagateForecast(world, ship, 0, 50, { maxStep: 1, collect: true });
+        for (let i = 1; i < capped.samples.length; i++) {
+            expect(capped.samples[i].t - capped.samples[i - 1].t).toBeLessThanOrEqual(1 + 1e-9);
+        }
+
+        const longRun = propagateForecast(world, ship, 0, 20 * period, {
+            sampleInterval: period / 100,
         });
-        const orbitalTimescale = Math.sqrt(rMag ** 3 / MU);
-        const cap = 0.01 * orbitalTimescale;
-        expect(res.samples.length).toBeGreaterThan(10);
-        for (let i = 1; i < res.samples.length; i++) {
-            expect(res.samples[i].t - res.samples[i - 1].t).toBeLessThanOrEqual(cap + 1e-9);
+        expect(longRun.truncated).toBe(false);
+        for (let i = 1; i < longRun.samples.length; i++) {
+            expect(longRun.samples[i].t).toBeGreaterThan(longRun.samples[i - 1].t);
         }
     });
 
-    it('matches the coast state of the leapfrog integrator at short range', () => {
+    it('matches osculating elements over short intervals', () => {
         const world = oneBodyWorld();
         const ship = circularShip();
         const res = propagateForecast(world, ship, 0, 600);
         const el = elementsFromState(res.r, res.v, MU);
-        expect(Math.abs(el.a - (R + 200e3)) / (R + 200e3)).toBeLessThan(0.001);
+        expect(Math.abs(el.a - (R + 200e3)) / (R + 200e3)).toBeLessThan(1e-6);
         expect(Number.isFinite(res.t)).toBe(true);
-        expect(len(add(res.r, v3(0, 0, 0)))).toBeGreaterThan(R);
+        expect(len(res.r)).toBeGreaterThan(R);
     });
 
     it('adds samples by displacement even when the time interval is huge', () => {

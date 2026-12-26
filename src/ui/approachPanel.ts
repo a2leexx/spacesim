@@ -255,7 +255,7 @@ export class ApproachPanel {
         selectedKey: string | null,
         truncated: boolean
     ): void {
-        const status = truncated ? 'horizon truncated at step limit' : '';
+        const status = truncated ? 'horizon cut short' : '';
         if (this.statusEl.textContent !== status) this.statusEl.textContent = status;
         this.statusEl.classList.toggle('warn', truncated);
         if (this.anchor) {

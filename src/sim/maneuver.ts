@@ -101,8 +101,8 @@ function withState(ship: ShipState, r: Vec3, v: Vec3): ShipState {
     return { ...ship, r, v };
 }
 
-// Leapfrog coast forecast relative to refBodyId: the same trajectory line the map
-// draws for the ship and the timestamps used when the player clicks it.
+// Coast forecast relative to refBodyId: the same trajectory line the map draws
+// for the ship and the timestamps used when the player clicks it.
 export function forecastCoast(
     world: World,
     ship: ShipState,
