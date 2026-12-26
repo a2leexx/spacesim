@@ -135,7 +135,14 @@ export function createHomeWorld(): World {
             parent: 'star1',
             orbit: { a: 1.5 * AU, e: 0, i: 0, phase0: 1.2 },
             rotation: { axis: v3(0, 0, 1), omega: 7.272e-5, phase0: 0 },
-            atmosphere: { rho0: 0.3, H: 4000, top: 60000 },
+            atmosphere: {
+                rho0: 0.075,
+                H: 4000,
+                top: 60000,
+                rayleighBetaScale: [0.375, 0.1125, 0.03],
+                mieBetaScale: [0.375, 0.1875, 0.075],
+                mieG: 0.6,
+            },
             appearance: { color: 0xb48a5a },
         },
         {

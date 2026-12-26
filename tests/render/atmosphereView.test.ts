@@ -4,6 +4,7 @@ import {
     shellRadius,
     starFade,
     atmosphereVisible,
+    atmosphereScatteringColors,
 } from '../../src/render/atmosphereView';
 import { createUniverseWorld } from '../../src/content/world';
 import type { Atmosphere } from '../../src/sim/body';
@@ -57,5 +58,25 @@ describe('atmosphereVisible', () => {
         const r = shellRadius(world.byId.get('1a')!);
         expect(atmosphereVisible(1e7, r)).toBe(true);
         expect(atmosphereVisible(1e8, r)).toBe(false);
+    });
+});
+
+describe('atmosphereScatteringColors', () => {
+    it('keeps Earth-like defaults when scales are omitted', () => {
+        const colors = atmosphereScatteringColors(atm);
+        expect(colors.betaR[2]).toBeGreaterThan(colors.betaR[0]);
+        expect(colors.betaM).toEqual([20e-6, 20e-6, 20e-6]);
+        expect(colors.mieG).toBe(0.76);
+    });
+
+    it('gives 1b warm Rayleigh/Mie coefficients and resets them for other bodies', () => {
+        const mars = atmosphereScatteringColors(world.byId.get('1b')!.atmosphere!);
+        expect(mars.betaR[0]).toBeGreaterThan(mars.betaR[1]);
+        expect(mars.betaR[1]).toBeGreaterThan(mars.betaR[2]);
+        expect(mars.betaM[0]).toBeGreaterThan(mars.betaM[2]);
+        expect(mars.mieG).toBe(0.6);
+
+        const earth = atmosphereScatteringColors(world.byId.get('1a')!.atmosphere!);
+        expect(earth).toEqual(atmosphereScatteringColors(atm));
     });
 });

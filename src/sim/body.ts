@@ -13,6 +13,11 @@ export interface Atmosphere {
     rho0: number; // sea-level density
     H: number; // scale height
     top: number; // upper boundary (above this, density = 0)
+    // Per-channel multipliers on Earth-like Rayleigh and Mie scattering.
+    rayleighBetaScale?: [number, number, number];
+    mieBetaScale?: [number, number, number];
+    // Mie asymmetry parameter: lower values spread dust glow across the sky.
+    mieG?: number;
 }
 
 export type BodyKind = 'star' | 'planet' | 'moon';

@@ -134,18 +134,33 @@ void main() {
 
 // Earth-like vertical optical depths kept at the compressed scale height:
 // betaR * H matches Earth's (0.046, 0.108, 0.265); Mie H = H/4.
-function scatteringUniforms(atm: Atmosphere) {
+export function atmosphereScatteringColors(atm: Atmosphere) {
+    const rs = atm.rayleighBetaScale ?? [1, 1, 1];
+    const ms = atm.mieBetaScale ?? [1, 1, 1];
     const k = 8000 / atm.H;
+    return {
+        betaR: [5.8e-6 * k * rs[0], 13.5e-6 * k * rs[1], 33.1e-6 * k * rs[2]] as [
+            number,
+            number,
+            number,
+        ],
+        betaM: [20e-6 * ms[0], 20e-6 * ms[1], 20e-6 * ms[2]] as [number, number, number],
+        mieG: atm.mieG ?? 0.76,
+    };
+}
+
+function scatteringUniforms(atm: Atmosphere) {
+    const colors = atmosphereScatteringColors(atm);
     return {
         uCenter: { value: new THREE.Vector3() },
         uSunDir: { value: new THREE.Vector3(1, 0, 0) },
-        uBetaR: { value: new THREE.Vector3(5.8e-6 * k, 13.5e-6 * k, 33.1e-6 * k) },
-        uBetaM: { value: new THREE.Vector3(20e-6, 20e-6, 20e-6) },
+        uBetaR: { value: new THREE.Vector3(...colors.betaR) },
+        uBetaM: { value: new THREE.Vector3(...colors.betaM) },
         uPlanetR: { value: 0 },
         uAtmR: { value: 0 },
         uHr: { value: atm.H },
         uHm: { value: atm.H / 4 },
-        uMieG: { value: 0.76 },
+        uMieG: { value: colors.mieG },
         uSunIntensity: { value: 20 },
     };
 }
@@ -182,8 +197,10 @@ export class AtmosphereView {
         }
         if (this.atmBodyId !== body.id) {
             this.atmBodyId = body.id;
-            const k = 8000 / atm.H;
-            this.uniforms.uBetaR.value.set(5.8e-6 * k, 13.5e-6 * k, 33.1e-6 * k);
+            const colors = atmosphereScatteringColors(atm);
+            this.uniforms.uBetaR.value.set(...colors.betaR);
+            this.uniforms.uBetaM.value.set(...colors.betaM);
+            this.uniforms.uMieG.value = colors.mieG;
             this.uniforms.uHr.value = atm.H;
             this.uniforms.uHm.value = atm.H / 4;
         }
