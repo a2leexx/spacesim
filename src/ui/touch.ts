@@ -18,6 +18,26 @@ const SAS_MODES: { mode: SasMode; label: string }[] = [
 // OrbitControls' own gestures; this adds what gestures cannot: flight axes
 // (a left stick for pitch/yaw), throttle (right buttons + full/cut), roll, and
 // top-bar toggles. Debug and ref-reset stay keyboard-only.
+// Maximum knob offset (px) that keeps the knob inside the CSS-sized stick ring.
+export function maxStickTravel(stickWidth: number, knobWidth: number): number {
+    return Math.max(4, stickWidth / 2 - knobWidth / 2);
+}
+
+// Clamps knob travel to maxTravel and normalizes yaw/pitch to [-1, 1] from the
+// true center offset, so full deflection always yields full axis input.
+export function stickOffsetToAxes(
+    dx: number,
+    dy: number,
+    maxTravel: number
+): { x: number; y: number; yaw: number; pitch: number } {
+    const m = Math.max(1, maxTravel);
+    const len = Math.hypot(dx, dy);
+    const k = len > m ? m / len : 1;
+    const x = dx * k;
+    const y = dy * k;
+    return { x, y, yaw: x / m, pitch: -y / m };
+}
+
 export class TouchControls {
     private el: HTMLDivElement;
     private stick!: HTMLDivElement;
@@ -220,18 +240,19 @@ export class TouchControls {
     }
 
     private bindStick(): void {
-        const radius = 66; // half the 132px stick
-        const max = 46; // knob travel in px
         let pointerId: number | null = null;
 
-        const apply = (dx: number, dy: number): void => {
-            const len = Math.hypot(dx, dy);
-            const k = len > max ? max / len : 1;
-            const x = dx * k;
-            const y = dy * k;
-            this.knob.style.transform = `translate(${x}px, ${y}px)`;
-            this.input.setTouchAxis('yaw', x / max);
-            this.input.setTouchAxis('pitch', -y / max);
+        const apply = (clientX: number, clientY: number): void => {
+            const r = this.stick.getBoundingClientRect();
+            const maxTravel = maxStickTravel(r.width, this.knob.offsetWidth);
+            const out = stickOffsetToAxes(
+                clientX - (r.left + r.width / 2),
+                clientY - (r.top + r.height / 2),
+                maxTravel
+            );
+            this.knob.style.transform = `translate(${out.x}px, ${out.y}px)`;
+            this.input.setTouchAxis('yaw', out.yaw);
+            this.input.setTouchAxis('pitch', out.pitch);
         };
 
         const reset = (): void => {
@@ -245,13 +266,11 @@ export class TouchControls {
             e.preventDefault();
             pointerId = e.pointerId;
             this.stick.setPointerCapture(e.pointerId);
-            const r = this.stick.getBoundingClientRect();
-            apply(e.clientX - r.left - radius, e.clientY - r.top - radius);
+            apply(e.clientX, e.clientY);
         });
         this.stick.addEventListener('pointermove', (e) => {
             if (e.pointerId !== pointerId) return;
-            const r = this.stick.getBoundingClientRect();
-            apply(e.clientX - r.left - radius, e.clientY - r.top - radius);
+            apply(e.clientX, e.clientY);
         });
         this.resetStickInput = reset;
         const end = (e: PointerEvent): void => {
