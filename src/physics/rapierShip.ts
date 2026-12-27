@@ -7,8 +7,12 @@ import { RapierGround } from './RapierGround';
 export { heightAt } from './RapierGround';
 
 export const SHIP_HALF_HEIGHT = 4;
-const RECENTER_DIST = 10000;
-const RESET_SPEED = 300; // KSP-style: transfer local speed into the frame above this
+
+// Keep Rapier's float32 local position/velocity small relative to the micro-step:
+// larger residual u and t lose precision against a ~0.26 ms subDt and inject
+// spurious radial velocity noise (tens of metres of orbit drift per minute).
+const RECENTER_DIST = 500;
+const RESET_SPEED = 5; // transfer local speed into the frame above this
 // Max ground displacement per physics substep. Larger per-step kinematic moves let
 // the contact solver slip the ship into the thin trimesh at high frame speed.
 const MAX_SUBSTEP_DIST = 0.5;

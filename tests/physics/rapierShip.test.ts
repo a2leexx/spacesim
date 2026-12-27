@@ -4,6 +4,9 @@ import { v3, scale, norm } from '../../src/sim/vec3';
 import { heightAt, RapierShip, SHIP_HALF_HEIGHT } from '../../src/physics/rapierShip';
 import { surfaceHeight } from '../../src/sim/terrain/TerrainField';
 import { quatRotate, quatFromAxisAngle } from '../../src/sim/ship';
+import { elementsFromState, propagate } from '../../src/sim/kepler';
+import { toRotating, toInertial, omegaVec } from '../../src/sim/rotation';
+import { cross, add } from '../../src/sim/vec3';
 import type { Body } from '../../src/sim/body';
 import type { ShipState } from '../../src/sim/ship';
 
@@ -259,7 +262,51 @@ describe('RapierShip', () => {
             rs.step(0.05, v3(0, 20, 0), 0, v3(0, 0, 0)); // 50 s * 20 m/s^2
         }
         // distance = 0.5*a*t^2 = 25000 m; position must track true speed (~26000),
-        // not the 0..300 m/s residual sawtooth (~8500) it had before the frame fix.
+        // not the local-speed residual sawtooth it had before the frame fix.
         expect(rs.state().r.y).toBeCloseTo(26000, -3);
     });
+
+    it(
+        'tight floating origin keeps low-orbit periapsis steady with per-frame accel vs Kepler',
+        { timeout: 30000 },
+        () => {
+            const mu = body.mu;
+            const rP = body.radius + 104e3;
+            const rA = body.radius + 6.93e6;
+            const e = (rA - rP) / (rA + rP);
+            const vP = Math.sqrt((mu * (1 + e)) / rP);
+            const rot = body.rotation;
+            const w = omegaVec(rot);
+            const loc = toRotating(v3(rP, 0, 0), v3(0, vP, 0), rot, 0);
+            const el0 = elementsFromState(v3(rP, 0, 0), v3(0, vP, 0), mu);
+            const rs = new RapierShip(1000);
+            rs.seed(shipState(loc.r, loc.v, IDENTITY));
+
+            const perKm: number[] = [];
+            const posErr: number[] = [];
+            for (let i = 0; i < 60 * 60; i++) {
+                const pre = rs.state();
+                const rl = Math.hypot(pre.r.x, pre.r.y, pre.r.z);
+                // Same once-per-frame external acceleration as Game's Rapier branch.
+                const accelWorld = add(
+                    scale(pre.r, -mu / (rl * rl * rl)),
+                    add(scale(cross(w, pre.v), -2), scale(cross(w, cross(w, pre.r)), -1))
+                );
+                rs.step(1 / 60, accelWorld, 0, v3(0, 0, 0));
+                const t = (i + 1) / 60;
+                const st = rs.state();
+                const wl = toInertial(st.r, st.v, rot, t);
+                const ex = propagate(el0, t);
+                const elS = elementsFromState(wl.r, wl.v, mu);
+                perKm.push((elS.a * (1 - elS.e) - body.radius) / 1000);
+                posErr.push(Math.hypot(wl.r.x - ex.r.x, wl.r.y - ex.r.y, wl.r.z - ex.r.z));
+            }
+
+            expect(Math.max(...posErr)).toBeLessThan(1); // metres, vs ~30 m before threshold fix
+            for (let s = 0; s < 60; s += 10) {
+                const w10 = perKm.slice(s * 60, (s + 10) * 60);
+                expect(Math.max(...w10) - Math.min(...w10)).toBeLessThan(0.001); // <1 m vs 0.01 km HUD step
+            }
+        }
+    );
 });
