@@ -1,5 +1,5 @@
 import { add, type Vec3 } from './vec3';
-import { propagate, type Elements } from './kepler';
+import { positionFromOrbit } from './kepler';
 import type { Rotation } from './rotation';
 
 export interface Orbit {
@@ -47,16 +47,7 @@ export interface Body {
 }
 
 export function orbitPosition(orbit: Orbit, parentMu: number, t: number): Vec3 {
-    const el: Elements = {
-        a: orbit.a,
-        e: orbit.e,
-        i: orbit.i,
-        Omega: 0,
-        omega: 0,
-        nu: orbit.phase0,
-        mu: parentMu,
-    };
-    return propagate(el, t).r;
+    return positionFromOrbit(orbit, parentMu, t);
 }
 
 export function positionAt(body: Body, parentMu: number, parentPos: Vec3, t: number): Vec3 {

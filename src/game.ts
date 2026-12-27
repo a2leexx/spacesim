@@ -28,6 +28,8 @@ import { defaultCommand, type Command } from './ui/input';
 import { computeHud, type HudValues } from './ui/hud';
 import { surfaceHeight } from './sim/terrain/TerrainField';
 import type { GameSave } from './save/gameSave';
+import { ForecastWorkerClient, type ForecastWorkerLike } from './workers/forecastWorkerClient';
+import type { ForecastResponse } from './workers/forecastWorkerCore';
 
 // Rapier owns the ship at x1 within a body's vicinity (velocity floating origin
 // keeps local speed small). Far cruise uses the float64 integrator (f32-safe).
@@ -78,7 +80,7 @@ function nextWarpStep(current: number, dir: number): number {
 
 // Ship state is stored in the inertial world frame. Near a surface at x1 the
 // ship is handed to Rapier in a planet-centered co-moving local frame; in cruise
-// (or on warp) it is propagated by float64 leapfrog in the summed field.
+// (or on warp) it is propagated by Yoshida-6 in the summed field.
 export class Game {
     readonly fullWorld: World;
     central: Body;
@@ -107,8 +109,18 @@ export class Game {
     private forecastHorizonDuration: number | null = null;
     private autopilotPhase: ManeuverPhase = 'planning';
     private activeBurn: ActiveBurn | null = null;
+    private forecastClient: ForecastWorkerClient;
+    private forecastIssueCounter = 0;
+    private latestForecastTag = '';
+    private pendingForecastTag: string | null = null;
+    private pendingForecastSignature: string | null = null;
 
-    constructor(world: World, save?: GameSave) {
+    constructor(world: World, save?: GameSave, createForecastWorker?: () => ForecastWorkerLike) {
+        this.forecastClient = new ForecastWorkerClient(
+            'maneuver',
+            (response) => this.onManeuverForecast(response),
+            createForecastWorker
+        );
         this.fullWorld = world;
         this.central = world.byId.get('1a')!;
         this.rapierCentralId = this.central.id;
@@ -178,14 +190,25 @@ export class Game {
         return `${node.refBodyId}|${node.time}|${node.prograde}|${node.normal}|${node.radial}`;
     }
 
+    private currentForecastSignature(): string {
+        return this.maneuver
+            ? `${this.nodeSignature(this.maneuver)}|h:${this.forecastHorizonDuration ?? 'auto'}`
+            : '';
+    }
+
     private refreshForecast(force = false): void {
         if (!this.maneuver) {
             this.forecast = null;
             this.forecastSignature = '';
+            this.pendingForecastTag = null;
+            this.pendingForecastSignature = null;
             return;
         }
         if (this.maneuverExecuting && !force) return;
-        const sig = `${this.nodeSignature(this.maneuver)}|h:${this.forecastHorizonDuration ?? 'auto'}`;
+        const sig = this.currentForecastSignature();
+        if (!force && this.pendingForecastTag !== null && this.pendingForecastSignature === sig) {
+            return;
+        }
         if (
             !force &&
             this.forecast &&
@@ -194,15 +217,39 @@ export class Game {
         ) {
             return;
         }
+        const tag = `${++this.forecastIssueCounter}:${sig}`;
+        this.latestForecastTag = tag;
+        this.pendingForecastTag = tag;
+        this.pendingForecastSignature = sig;
         this.forecastAge = 0;
-        this.forecastSignature = sig;
-        this.forecast = forecastManeuver(
-            this.fullWorld,
-            this.ship,
-            this.time,
-            this.maneuver,
-            this.forecastHorizonDuration
-        );
+        this.forecastClient.request({
+            tag,
+            signature: sig,
+            bodies: this.fullWorld.bodies,
+            epoch: this.fullWorld.epoch,
+            t0: this.time,
+            ship: { ...this.ship },
+            refBodyId: this.maneuver.refBodyId,
+            horizonDuration: this.forecastHorizonDuration,
+            node: { ...this.maneuver },
+        });
+    }
+
+    private onManeuverForecast(response: ForecastResponse): void {
+        if (
+            response.kind !== 'maneuver' ||
+            !this.maneuver ||
+            response.tag !== this.latestForecastTag ||
+            response.tag !== this.pendingForecastTag
+        ) {
+            return;
+        }
+        this.pendingForecastTag = null;
+        this.pendingForecastSignature = null;
+        if (this.maneuverExecuting) return;
+        this.forecastSignature = response.signature;
+        this.forecast = response.maneuver;
+        this.forecastAge = 0;
     }
 
     setForecastHorizonDuration(duration: number | null): void {
@@ -216,7 +263,19 @@ export class Game {
             this.clearManeuver();
             return false;
         }
-        this.refreshForecast(true);
+        this.latestForecastTag = '';
+        this.pendingForecastTag = null;
+        this.pendingForecastSignature = null;
+        this.forecastIssueCounter++;
+        this.forecast = forecastManeuver(
+            this.fullWorld,
+            this.ship,
+            this.time,
+            this.maneuver,
+            this.forecastHorizonDuration
+        );
+        this.forecastSignature = this.currentForecastSignature();
+        this.forecastAge = 0;
         const f = this.forecast;
         if (!f || !f.valid || !f.burnDirection || !(f.dv > ZERO_DV)) return false;
         this.activeBurn = {
@@ -258,6 +317,9 @@ export class Game {
         this.forecast = null;
         this.forecastSignature = '';
         this.forecastAge = 0;
+        this.pendingForecastTag = null;
+        this.pendingForecastSignature = null;
+        this.latestForecastTag = '';
         this.autopilotPhase = 'planning';
         if (wasExecuting) {
             this.ship.throttle = 0;
@@ -284,6 +346,9 @@ export class Game {
         this.forecast = null;
         this.forecastSignature = '';
         this.forecastAge = 0;
+        this.pendingForecastTag = null;
+        this.pendingForecastSignature = null;
+        this.latestForecastTag = '';
         this.autopilotPhase = 'planning';
         this.ship.throttle = 0;
         this.requestedWarp = 1;
@@ -389,7 +454,15 @@ export class Game {
         if (this.maneuver) {
             this.forecastAge += dtReal;
             this.refreshForecast();
-            if (!this.maneuverExecuting && (!this.forecast || !this.forecast.valid)) {
+            const completedForCurrent =
+                this.pendingForecastTag === null &&
+                this.pendingForecastSignature === null &&
+                this.forecastSignature === this.currentForecastSignature();
+            if (
+                !this.maneuverExecuting &&
+                completedForCurrent &&
+                (!this.forecast || !this.forecast.valid)
+            ) {
                 this.clearManeuver();
             }
         }

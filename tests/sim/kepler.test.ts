@@ -5,6 +5,7 @@ import {
     elementsFromState,
     stateFromElements,
     meanMotion,
+    positionFromOrbit,
     propagate,
 } from '../../src/sim/kepler';
 
@@ -15,6 +16,17 @@ function expectVecClose(actual: Vec3, expected: Vec3, relTol: number) {
     const err = len(sub(actual, expected)) / scale;
     expect(err).toBeLessThan(relTol);
 }
+
+describe('positionFromOrbit', () => {
+    it('matches full Kepler state positions across orbital phases', () => {
+        const orbit = { a: 2e6, e: 0.4, i: 0.35, phase0: 0.7 };
+        const el = { ...orbit, Omega: 0, omega: 0, nu: orbit.phase0, mu: MU };
+        for (const t of [0, 300, 1500, 5000]) {
+            const expected = propagate(el, t).r;
+            expectVecClose(positionFromOrbit(orbit, MU, t), expected, 1e-12);
+        }
+    });
+});
 
 describe('solveKepler', () => {
     it('ellipse: M=0 and M=pi are fixed points', () => {

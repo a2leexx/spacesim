@@ -125,6 +125,25 @@ const hypToTrue = (H: number, e: number) =>
 const trueToHyp = (nu: number, e: number) =>
     2 * Math.atanh(Math.sqrt((e - 1) / (e + 1)) * Math.tan(nu / 2));
 
+// Position-only Kepler for body ephemerides (Omega = omega = 0): skips velocity
+// rotation and true-anomaly conversions performed by full state propagation.
+export function positionFromOrbit(
+    orbit: { a: number; e: number; i: number; phase0: number },
+    mu: number,
+    t: number
+): Vec3 {
+    const { a, e, i, phase0 } = orbit;
+    if (e >= 1 || a <= 0) {
+        return propagate({ a, e, i, Omega: 0, omega: 0, nu: phase0, mu }, t).r;
+    }
+    const n = meanMotion(mu, a);
+    const E0 = trueToEcc(phase0, e);
+    const M = E0 - e * Math.sin(E0) + n * t;
+    const E = solveKepler(M, e);
+    const rPf = v3(a * (Math.cos(E) - e), a * Math.sqrt(1 - e * e) * Math.sin(E), 0);
+    return rotate(rPf, 0, i, 0);
+}
+
 export function propagate(el: Elements, t: number): StateVector {
     const n = meanMotion(el.mu, el.a);
     if (el.e < 1) {

@@ -11,7 +11,9 @@ import {
 import { bodyColor } from '../render/appearance';
 import { rotationQuat } from '../sim/rotation';
 import { systemStar } from '../render/atmosphereView';
-import { forecastCoast, type CoastForecast, type ManeuverForecast } from '../sim/maneuver';
+import { type CoastForecast, type ManeuverForecast } from '../sim/maneuver';
+import { ForecastWorkerClient } from '../workers/forecastWorkerClient';
+import type { ForecastResponse } from '../workers/forecastWorkerCore';
 import type { TrajectorySample } from '../sim/integrator';
 import { ManeuverPanel, type ManeuverAxis } from './maneuverPanel';
 import { ApproachPanel, type ApproachRowView } from './approachPanel';
@@ -101,6 +103,13 @@ export class Map3DView {
     private coastRefId = '';
     private coastLastRefreshMs = 0;
     private coastApproaches: ClosestApproach[] = [];
+    private coastForecastClient = new ForecastWorkerClient('coast', (response) =>
+        this.onCoastForecast(response)
+    );
+    private coastTagCounter = 0;
+    private latestCoastTag = '';
+    private pendingCoastKey: string | null = null;
+    private coastRequestRefId = '';
     private maneuverApproaches: ClosestApproach[] = [];
     private maneuverApproachesRef: ManeuverForecast | null = null;
     private frameChoice = 'hud';
@@ -341,18 +350,42 @@ export class Map3DView {
 
     private refreshCoast(game: Game, refId: string, nowMs: number): void {
         const refChanged = this.coastRefId !== refId;
+        const key = `${refId}|${this.forecastHorizonDuration ?? 'auto'}`;
+        if (!refChanged && this.pendingCoastKey === key) return;
         if (!refChanged && nowMs - this.coastLastRefreshMs < COAST_REFRESH_MS) {
             return;
         }
         this.coastLastRefreshMs = nowMs;
         this.coastRefId = refId;
-        const forecast = forecastCoast(
-            game.fullWorld,
-            game.ship,
-            game.time,
-            refId,
-            this.forecastHorizonDuration
-        );
+        this.coastRequestRefId = refId;
+        this.pendingCoastKey = key;
+        const tag = `${++this.coastTagCounter}:${key}`;
+        this.latestCoastTag = tag;
+        this.coastForecastClient.request({
+            tag,
+            signature: key,
+            bodies: game.fullWorld.bodies,
+            epoch: game.fullWorld.epoch,
+            t0: game.time,
+            ship: game.ship,
+            refBodyId: refId,
+            horizonDuration: this.forecastHorizonDuration,
+        });
+    }
+
+    private onCoastForecast(response: ForecastResponse): void {
+        if (
+            response.kind !== 'coast' ||
+            response.tag !== this.latestCoastTag ||
+            this.coastRequestRefId !== this.coastRefId
+        ) {
+            return;
+        }
+        this.pendingCoastKey = null;
+        const game = this.game;
+        if (!game) return;
+        const world = game.fullWorld;
+        const forecast = response.coast;
         if (!forecast || forecast.samples.length < 2) {
             this.coastForecast = null;
             this.coastApproaches = [];
@@ -361,12 +394,12 @@ export class Map3DView {
             return;
         }
         this.coastForecast = forecast;
-        this.coastApproaches = findClosestApproaches(game.fullWorld, forecast.samples);
+        this.coastApproaches = findClosestApproaches(world, forecast.samples);
         this.disposeLine(this.shipOrbit);
         this.shipOrbit = this.buildPathLine(
             forecast.samples,
-            game.fullWorld,
-            refId,
+            world,
+            this.coastRefId,
             0x44ff88,
             true
         );
@@ -884,6 +917,7 @@ export class Map3DView {
     }
 
     dispose(): void {
+        this.coastForecastClient.dispose();
         this.controls.dispose();
         this.renderer.domElement.removeEventListener('click', this.onClick);
         this.renderer.domElement.removeEventListener('dblclick', this.onDblClick);
