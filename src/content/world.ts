@@ -1,8 +1,8 @@
 import { v3 } from '../sim/vec3';
-import { createWorld, type World } from '../sim/world';
+import { createWorld, GAME_AU, type World } from '../sim/world';
 import type { Body } from '../sim/body';
 
-const AU = 1.496e10;
+const AU = GAME_AU;
 
 // M1 content: Star 1 + home planet 1a. Other bodies added in M2/M3.
 export function createM1World(): World {

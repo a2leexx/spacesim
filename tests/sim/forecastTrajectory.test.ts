@@ -79,8 +79,8 @@ describe('horizon-independent local stepping', () => {
 
         const span10 = 10 * 86400;
         const ref10 = propagateForecastYoshida(world, ship, 0, span10, {
-            stepFraction: 0.003,
-            maxSubsteps: 2_000_000,
+            stepTolerance: 1e-7,
+            maxSubstepsPerBlock: 64,
         });
         expect(ref10.truncated).toBe(false);
 
@@ -88,7 +88,7 @@ describe('horizon-independent local stepping', () => {
             const span = days * 86400;
             const res = propagateForecast(world, ship, 0, span, {
                 sampleInterval: span / 512,
-                maxSubsteps: 50000,
+                maxSubstepsPerBlock: 64,
             });
             expect(res.truncated).toBe(false);
             let maxRelR = 0;
@@ -144,12 +144,15 @@ describe('propagateForecast (Yoshida-6 with Strang drag split)', () => {
         expect(len(sub(res.r, ship.r)) / peri).toBeLessThan(1e-5);
     });
 
-    it('reports truncation when maxSubsteps is exhausted', () => {
+    it('validates maxSubstepsPerBlock and stepTolerance bounds', () => {
         const world = oneBodyWorld();
         const ship = circularShip();
-        const res = propagateForecast(world, ship, 0, 10000, { maxSubsteps: 2 });
-        expect(res.truncated).toBe(true);
-        expect(res.t).toBeLessThan(10000);
+        expect(() => propagateForecast(world, ship, 0, 10000, { maxSubstepsPerBlock: 1 })).toThrow(
+            RangeError
+        );
+        expect(() => propagateForecast(world, ship, 0, 10000, { stepTolerance: 0 })).toThrow(
+            RangeError
+        );
     });
 
     it('honors maxStep and keeps samples ordered on long horizons', () => {

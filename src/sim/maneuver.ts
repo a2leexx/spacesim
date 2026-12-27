@@ -1,8 +1,9 @@
 import { add, scale, len, sub, type Vec3 } from './vec3';
-import { bodyPosition, bodyVelocity, dominantBody, type World } from './world';
+import { bodyPosition, bodyVelocity, dominantBody, hillRadius, GAME_AU, type World } from './world';
 import { elementsFromState, type Elements } from './kepler';
 import type { TrajectorySample } from './integrator';
 import { propagateForecast } from './forecastTrajectory';
+import type { Body } from './body';
 import { orbitBasis, type OrbitBasis } from './sas';
 import { maxWarp, WARP_STEPS } from './timewarp';
 import type { ShipState } from './ship';
@@ -40,7 +41,9 @@ export interface ManeuverForecast {
     truncated: boolean;
 }
 
-const MAX_FORECAST_SUBSTEPS = 50000;
+const FORECAST_MAX_SUBSTEPS_PER_BLOCK = 64;
+const HYPERBOLIC_HILL_MAX_DISTANCE_AU = 1000;
+const HYPERBOLIC_AUTO_TECH_SPAN = 30 * 86400; // safety ceiling; horizonStop ends Auto earlier
 const ZERO_DV = 1e-9;
 const ZERO_TIME = 1e-9;
 
@@ -101,6 +104,60 @@ function withState(ship: ShipState, r: Vec3, v: Vec3): ShipState {
     return { ...ship, r, v };
 }
 
+// Shared coast horizon policy used by COAST and by the post-burn leg of
+// MANEUVER so both end at the same Hill-sphere exit on hyperbolic Auto.
+function propagateCoastToHorizon(
+    world: World,
+    ship: ShipState,
+    tStart: number,
+    ref: Body,
+    horizonDuration?: number | null
+) {
+    const rRel = sub(ship.r, bodyPosition(world, ref.id, tStart));
+    const vRel = sub(ship.v, bodyVelocity(world, ref.id, tStart));
+    const el =
+        len(rRel) > 0 && len(vRel) > 0
+            ? finiteElements(elementsFromState(rRel, vRel, ref.mu))
+            : null;
+    const isHyperbolic = el !== null && el.e >= 1;
+
+    if (horizonDuration && horizonDuration > 0) {
+        return propagateForecast(world, ship, tStart, tStart + horizonDuration, {
+            collect: true,
+            maxSubstepsPerBlock: FORECAST_MAX_SUBSTEPS_PER_BLOCK,
+        });
+    }
+
+    const parent = ref.parent ? world.byId.get(ref.parent) : undefined;
+    const rHill = parent && ref.orbit ? hillRadius(ref, parent) : 0;
+    // A child-moon orbit is formally hyperbolic relative to the planet when
+    // osculated two-body; only treat as escape when ref owns the ship's Hill
+    // frame or the ship approaches from outside ref's Hill sphere.
+    const refOwnsFrame = len(rRel) >= rHill || dominantBody(world, ship.r, tStart).id === ref.id;
+    if (isHyperbolic && rHill > 0 && refOwnsFrame) {
+        return propagateForecast(world, ship, tStart, tStart + HYPERBOLIC_AUTO_TECH_SPAN, {
+            collect: true,
+            maxSubstepsPerBlock: FORECAST_MAX_SUBSTEPS_PER_BLOCK,
+            horizonStop: {
+                refBodyId: ref.id,
+                hillExitRadius: rHill,
+                maxDistance: HYPERBOLIC_HILL_MAX_DISTANCE_AU * GAME_AU,
+            },
+        });
+    }
+
+    return propagateForecast(
+        world,
+        ship,
+        tStart,
+        dominantHorizonEnd(world, ship.r, ship.v, tStart),
+        {
+            collect: true,
+            maxSubstepsPerBlock: FORECAST_MAX_SUBSTEPS_PER_BLOCK,
+        }
+    );
+}
+
 // Coast forecast relative to refBodyId: the same trajectory line the map draws
 // for the ship and the timestamps used when the player clicks it.
 export function forecastCoast(
@@ -118,16 +175,8 @@ export function forecastCoast(
         len(rRel) > 0 && len(vRel) > 0
             ? finiteElements(elementsFromState(rRel, vRel, ref.mu))
             : null;
-    const t1 =
-        horizonDuration && horizonDuration > 0
-            ? t0 + horizonDuration
-            : dominantHorizonEnd(world, ship.r, ship.v, t0);
-    const span = Math.max(t1 - t0, 1e-6);
-    const res = propagateForecast(world, ship, t0, t1, {
-        sampleInterval: span / 512,
-        maxSubsteps: MAX_FORECAST_SUBSTEPS,
-    });
-    return { samples: res.samples, elements: el, t1, truncated: res.truncated };
+    const res = propagateCoastToHorizon(world, ship, t0, ref, horizonDuration);
+    return { samples: res.samples, elements: el, t1: res.t, truncated: res.truncated };
 }
 
 // Predicts the ship trajectory with a finite burn centered around the node.
@@ -157,7 +206,7 @@ export function forecastManeuver(
     const coastToNode =
         node.time > t0
             ? propagateForecast(world, ship, t0, node.time, {
-                  maxSubsteps: MAX_FORECAST_SUBSTEPS,
+                  maxSubstepsPerBlock: FORECAST_MAX_SUBSTEPS_PER_BLOCK,
               })
             : { r: ship.r, v: ship.v, t: t0, truncated: false };
     if (coastToNode.truncated) return null;
@@ -222,8 +271,8 @@ export function forecastManeuver(
     let stateV = ship.v;
     if (burnStart > t0) {
         const coast = propagateForecast(world, ship, t0, burnStart, {
-            sampleInterval: (burnStart - t0) / 256,
-            maxSubsteps: MAX_FORECAST_SUBSTEPS,
+            collect: true,
+            maxSubstepsPerBlock: FORECAST_MAX_SUBSTEPS_PER_BLOCK,
         });
         pushSamples(samples, coast.samples);
         stateR = coast.r;
@@ -259,7 +308,7 @@ export function forecastManeuver(
             thrustAccel: burnThrust,
             maxStep: Math.max(burnDuration / 40, 1e-6),
             collect: true,
-            maxSubsteps: 10000,
+            maxSubstepsPerBlock: FORECAST_MAX_SUBSTEPS_PER_BLOCK,
         });
         pushSamples(samples, pieceRes.samples);
         burnState = { r: pieceRes.r, v: pieceRes.v };
@@ -270,24 +319,15 @@ export function forecastManeuver(
 
     // 3. Coast after the burn to the display horizon.
     const postElements = relativeElements(world, node.refBodyId, burnState.r, burnState.v, burnEnd);
-    const tEnd =
-        horizonDuration && horizonDuration > 0
-            ? burnEnd + horizonDuration
-            : dominantHorizonEnd(world, burnState.r, burnState.v, burnEnd);
-    if (tEnd > burnEnd) {
-        const post = propagateForecast(
-            world,
-            withState(burnShip, burnState.r, burnState.v),
-            burnEnd,
-            tEnd,
-            {
-                sampleInterval: (tEnd - burnEnd) / 256,
-                maxSubsteps: MAX_FORECAST_SUBSTEPS,
-            }
-        );
-        pushSamples(samples, post.samples);
-        truncated = truncated || post.truncated;
-    }
+    const post = propagateCoastToHorizon(
+        world,
+        withState(burnShip, burnState.r, burnState.v),
+        burnEnd,
+        ref,
+        horizonDuration
+    );
+    pushSamples(samples, post.samples);
+    truncated = truncated || post.truncated;
 
     return {
         valid: true,

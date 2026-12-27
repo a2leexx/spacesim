@@ -2,6 +2,8 @@ import { v3, add, dist, type Vec3 } from './vec3';
 import { positionAt, type Body } from './body';
 import { propagate, type Elements } from './kepler';
 
+export const GAME_AU = 1.496e10;
+
 export interface World {
     bodies: Body[];
     byId: Map<string, Body>;

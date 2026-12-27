@@ -16,14 +16,25 @@ export interface TrajectorySample {
     v: Vec3; // world frame
 }
 
+export interface HorizonStop {
+    refBodyId: string;
+    hillExitRadius: number;
+    maxDistance: number;
+}
+
 export interface TrajectoryOptions {
     // World-frame thrust acceleration as a function of world time.
     thrustAccel?: (t: number) => Vec3;
-    maxStep?: number; // upper bound for a single integration step (s)
-    maxSubsteps?: number;
+    maxStep?: number; // upper bound for a single integration step or block (s)
+    // Forecast adaptive blocks: max fine-grain substeps Y per block (coarse uses Y/2).
+    maxSubstepsPerBlock?: number;
+    // Forecast adaptive blocks: relative position error tolerance (fraction of |r|).
+    stepTolerance?: number;
+    // Planned boundary stop (Hill exit / max distance) does not set truncated.
+    horizonStop?: HorizonStop;
     // Collect samples roughly every sampleInterval seconds (start and end included).
     sampleInterval?: number;
-    // Collect a sample after every integration step.
+    // Collect a sample after every integration step or accepted block.
     collect?: boolean;
 }
 
@@ -49,14 +60,14 @@ export function leapfrogStep(
     return { r: rn, v: vn };
 }
 
-// Live and trajectory propagation over [t0, t1]: Yoshida-6 gravity in a
-// block-reanchored dominant-body frame with Strang-split atmospheric drag.
+// Live flight propagation over [t0, t1]: Yoshida-6 gravity with fixed 16-step
+// blocks in a reanchored dominant-body frame and Strang-split atmospheric drag.
 export function propagateTrajectory(
     world: World,
     ship: ShipState,
     t0: number,
     t1: number,
-    options: TrajectoryOptions = {}
+    options: TrajectoryOptions & { maxSteps?: number } = {}
 ): TrajectoryResult {
     return propagateYoshida(world, ship, t0, t1, options);
 }
@@ -67,7 +78,7 @@ export function integrate(
     ship: ShipState,
     t0: number,
     t1: number,
-    maxSubsteps = 500000
+    maxSteps = 500000
 ): StateVector & { t: number } {
     const thrust = scale(
         quatRotate(ship.attitude, { x: 0, y: 0, z: 1 }),
@@ -75,7 +86,7 @@ export function integrate(
     );
     const res = propagateTrajectory(world, ship, t0, t1, {
         thrustAccel: () => thrust,
-        maxSubsteps,
+        maxSteps,
     });
     return { r: res.r, v: res.v, t: res.t };
 }

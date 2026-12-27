@@ -4,8 +4,8 @@ import type { ShipState } from './ship';
 import { propagateForecastYoshida } from './yoshidaForecast';
 
 // Forecast-only integrator: Yoshida-6 gravity with Strang drag split and
-// horizon-independent block-local step (YOSHIDA_STEP_FRACTION).
-// The simulation itself keeps leapfrog in integrator.ts.
+// adaptive step-doubling blocks capped by maxSubstepsPerBlock.
+// Live flight keeps fixed 16-step blocks via propagateTrajectory.
 export function propagateForecast(
     world: World,
     ship: ShipState,

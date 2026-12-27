@@ -169,7 +169,7 @@ describe('propagateForecastYoshida', () => {
         const duration = 8 * 3600;
         const res = propagateForecastYoshida(world, ship, 0, duration, {
             stepFraction: 0.004,
-            maxSubsteps: 100000,
+            maxSubstepsPerBlock: 64,
         });
 
         // Independent reference in a fixed inertial world frame (no moving origin).
@@ -190,18 +190,14 @@ describe('propagateForecastYoshida', () => {
         expect(len(sub(res.r, refR))).toBeLessThan(60e3);
     });
 
-    it('rejects non-positive step fractions and respects maxSubsteps', () => {
+    it('rejects non-positive step fractions and invalid per-block substep budgets', () => {
         const world = oneBodyWorld();
         const ship = shipFromElements({ a: 2e6, e: 0, i: 0, Omega: 0, omega: 0, nu: 0, mu: MU });
         expect(() => propagateForecastYoshida(world, ship, 0, 100, { stepFraction: 0 })).toThrow(
             RangeError
         );
-        const res = propagateForecastYoshida(world, ship, 0, 1000, {
-            stepFraction: 0.005,
-            maxSubsteps: 10,
-        });
-        expect(res.truncated).toBe(true);
-        expect(res.t).toBeGreaterThan(0);
-        expect(res.t).toBeLessThan(1000);
+        expect(() =>
+            propagateForecastYoshida(world, ship, 0, 1000, { maxSubstepsPerBlock: 1 })
+        ).toThrow(RangeError);
     });
 });

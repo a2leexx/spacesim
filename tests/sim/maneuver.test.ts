@@ -78,7 +78,7 @@ describe('propagateTrajectory', () => {
             expect(res.samples[i].t).toBeGreaterThan(res.samples[i - 1].t);
         }
 
-        const cut = propagateTrajectory(world, ship, 0, 10000, { maxSubsteps: 2 });
+        const cut = propagateTrajectory(world, ship, 0, 10000, { maxSteps: 2 });
         expect(cut.truncated).toBe(true);
         expect(cut.t).toBeLessThan(10000);
     });
