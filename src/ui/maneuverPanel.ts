@@ -1,10 +1,12 @@
 import { fmt, fmtTime } from './hud';
 import type { ManeuverInfo } from '../game';
+import { formatNodeCountdown } from './maneuverTime';
 
 export type ManeuverAxis = 'prograde' | 'normal' | 'radial';
 
 export interface ManeuverPanelCallbacks {
     adjust(axis: ManeuverAxis, delta: number): void;
+    shiftTime(orbits: number): void;
     execute(): void;
     cancel(): void;
     remove(): void;
@@ -17,6 +19,7 @@ export class ManeuverPanel {
     private title: HTMLDivElement;
     private status: HTMLDivElement;
     private values = new Map<ManeuverAxis, HTMLSpanElement>();
+    private timeValue!: HTMLSpanElement;
     private adjustButtons: HTMLButtonElement[] = [];
     private dvLine: HTMLDivElement;
     private orbitLine: HTMLDivElement;
@@ -61,6 +64,20 @@ export class ManeuverPanel {
             row.append(name, dec, value, inc);
             this.root.appendChild(row);
         }
+
+        const timeRow = document.createElement('div');
+        timeRow.className = 'maneuver-axis';
+        const timeName = document.createElement('span');
+        timeName.className = 'maneuver-axis-label';
+        timeName.style.color = '#ffdd66';
+        timeName.textContent = 'TIME';
+        const timeDec = this.adjustButton('−', () => this.callbacks.shiftTime(-1));
+        this.timeValue = document.createElement('span');
+        this.timeValue.className = 'maneuver-axis-value';
+        const timeInc = this.adjustButton('+', () => this.callbacks.shiftTime(1));
+        this.adjustButtons.push(timeDec, timeInc);
+        timeRow.append(timeName, timeDec, this.timeValue, timeInc);
+        this.root.appendChild(timeRow);
 
         this.dvLine = document.createElement('div');
         this.dvLine.className = 'maneuver-summary';
@@ -162,6 +179,7 @@ export class ManeuverPanel {
             const span = this.values.get(axis)!;
             this.setText(span, `${value >= 0 ? '+' : ''}${value.toFixed(0)} m/s`);
         }
+        this.setText(this.timeValue, formatNodeCountdown(Math.max(0, info.timeToNode)));
         this.setText(
             this.dvLine,
             `Δv ${fmt(info.forecast.dv)} · burn ${fmtTime(info.forecast.burnDuration)}`

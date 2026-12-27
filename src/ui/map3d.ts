@@ -12,6 +12,7 @@ import { bodyColor } from '../render/appearance';
 import { rotationQuat } from '../sim/rotation';
 import { systemStar } from '../render/atmosphereView';
 import { type CoastForecast, type ManeuverForecast } from '../sim/maneuver';
+import { shiftedNodeTimeForOrbits } from './maneuverTime';
 import { ForecastWorkerClient } from '../workers/forecastWorkerClient';
 import type { ForecastResponse } from '../workers/forecastWorkerCore';
 import type { TrajectorySample } from '../sim/integrator';
@@ -215,6 +216,19 @@ export class Map3DView {
             adjust: (axis, delta) => {
                 if (!this.game || !this.game.maneuver || this.game.maneuverExecuting) return;
                 this.game.maneuver[axis] += delta;
+            },
+            shiftTime: (orbits) => {
+                const g = this.game;
+                const m = g?.maneuver;
+                if (!g || !m || g.maneuverExecuting) return;
+                m.time = shiftedNodeTimeForOrbits(
+                    g.fullWorld,
+                    g.ship,
+                    m.refBodyId,
+                    m.time,
+                    g.time,
+                    orbits
+                );
             },
             execute: () => {
                 this.game?.executeManeuver();
