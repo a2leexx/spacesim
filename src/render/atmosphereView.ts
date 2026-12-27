@@ -56,7 +56,6 @@ uniform vec3 uBetaM;
 uniform float uPlanetR;
 uniform float uAtmR;
 uniform float uHr;
-uniform float uHm;
 uniform float uMieG;
 uniform float uSunIntensity;
 
@@ -85,6 +84,8 @@ void main() {
   if (tEnd <= tStart) discard;
 
   float segLen = (tEnd - tStart) / float(VIEW_SAMPLES);
+  float invHr = 1.0 / uHr;
+  float pr2 = uPlanetR * uPlanetR;
   vec3 sumR = vec3(0.0);
   vec3 sumM = vec3(0.0);
   float odR = 0.0;
@@ -93,13 +94,18 @@ void main() {
   for (int i = 0; i < VIEW_SAMPLES; i++) {
     vec3 p = ro + rd * (tStart + (float(i) + 0.5) * segLen);
     float h = max(length(p) - uPlanetR, 0.0);
-    float dR = exp(-h / uHr) * segLen;
-    float dM = exp(-h / uHm) * segLen;
+    // Mie scale height is H/4: exp(-4x) == (exp(-x))^4 (one exp instead of two).
+    float er = exp(-h * invHr);
+    float er2 = er * er;
+    float dR = er * segLen;
+    float dM = er2 * er2 * segLen;
     odR += dR;
     odM += dM;
 
-    vec2 blocked = raySphere(p, uSunDir, uPlanetR);
-    if (blocked.x > 0.0) continue;
+    // Unit sun direction: ray from p enters the planet sphere iff its closest
+    // approach lies ahead (b < 0) and perpendicular distance squared <= R^2.
+    float bSun = dot(p, uSunDir);
+    if (bSun < 0.0 && dot(p, p) - bSun * bSun <= pr2) continue;
     vec2 la = raySphere(p, uSunDir, uAtmR);
     float lSeg = la.y / float(LIGHT_SAMPLES);
     float lodR = 0.0;
@@ -107,8 +113,10 @@ void main() {
     for (int j = 0; j < LIGHT_SAMPLES; j++) {
       vec3 lp = p + uSunDir * ((float(j) + 0.5) * lSeg);
       float lh = max(length(lp) - uPlanetR, 0.0);
-      lodR += exp(-lh / uHr) * lSeg;
-      lodM += exp(-lh / uHm) * lSeg;
+      float el = exp(-lh * invHr);
+      float el2 = el * el;
+      lodR += el * lSeg;
+      lodM += el2 * el2 * lSeg;
     }
     vec3 tau = uBetaR * (odR + lodR) + uBetaM * 1.1 * (odM + lodM);
     vec3 att = exp(-tau);
@@ -119,8 +127,9 @@ void main() {
   float mu = dot(rd, uSunDir);
   float phR = 3.0 / (16.0 * PI) * (1.0 + mu * mu);
   float g = uMieG;
+  float mieDen = max(1.0 + g * g - 2.0 * g * mu, 0.0);
   float phM = 3.0 / (8.0 * PI) * ((1.0 - g * g) * (1.0 + mu * mu)) /
-    ((2.0 + g * g) * pow(1.0 + g * g - 2.0 * g * mu, 1.5));
+    ((2.0 + g * g) * mieDen * sqrt(mieDen));
   vec3 color = uSunIntensity * (sumR * uBetaR * phR + sumM * uBetaM * phM);
   // This material predates the opaque pass being captured into a linear render
   // target; its colour was tuned as final sRGB and drawn straight to the canvas.
@@ -159,7 +168,6 @@ function scatteringUniforms(atm: Atmosphere) {
         uPlanetR: { value: 0 },
         uAtmR: { value: 0 },
         uHr: { value: atm.H },
-        uHm: { value: atm.H / 4 },
         uMieG: { value: colors.mieG },
         uSunIntensity: { value: 20 },
     };
@@ -202,7 +210,6 @@ export class AtmosphereView {
             this.uniforms.uBetaM.value.set(...colors.betaM);
             this.uniforms.uMieG.value = colors.mieG;
             this.uniforms.uHr.value = atm.H;
-            this.uniforms.uHm.value = atm.H / 4;
         }
         const r = shellRadius(body);
         this.mesh.visible = true;
