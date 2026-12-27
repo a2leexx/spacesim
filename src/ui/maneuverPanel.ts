@@ -16,7 +16,7 @@ const ADJUST_STEP = 10;
 
 export class ManeuverPanel {
     private root: HTMLDivElement;
-    private title: HTMLDivElement;
+    private title: HTMLButtonElement;
     private status: HTMLDivElement;
     private values = new Map<ManeuverAxis, HTMLSpanElement>();
     private timeValue!: HTMLSpanElement;
@@ -35,8 +35,13 @@ export class ManeuverPanel {
         this.root.className = 'maneuver-panel';
         this.root.addEventListener('pointerdown', (e) => e.stopPropagation());
 
-        this.title = document.createElement('div');
-        this.title.className = 'maneuver-title';
+        this.title = document.createElement('button');
+        this.title.type = 'button';
+        this.title.className = 'maneuver-title panel-title-btn';
+        this.title.setAttribute('aria-expanded', 'true');
+        this.title.addEventListener('click', () => {
+            this.setCollapsed(!this.root.classList.contains('collapsed'));
+        });
         this.root.appendChild(this.title);
 
         this.status = document.createElement('div');
@@ -197,6 +202,11 @@ export class ManeuverPanel {
         );
         this.setDisabled(this.cancelButton, !locked);
         this.setDisabled(this.deleteButton, locked);
+    }
+
+    setCollapsed(collapsed: boolean): void {
+        this.root.classList.toggle('collapsed', collapsed);
+        this.title.setAttribute('aria-expanded', String(!collapsed));
     }
 
     get element(): HTMLElement {

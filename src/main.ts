@@ -32,7 +32,9 @@ async function boot(): Promise<void> {
     const map = new Map3DView(app, scene.mapRenderer(), scene.surfaceMaterials());
     const input = new Input();
     input.attach();
-    new TouchControls(app, input);
+    const touch = new TouchControls(app, input, {
+        toggleMenu: () => togglePauseMenu(),
+    });
     const hud = new Hud(document.querySelector<HTMLPreElement>('#hud')!);
 
     let game: Game | null = null;
@@ -70,17 +72,21 @@ async function boot(): Promise<void> {
         },
     });
 
-    document.addEventListener('keydown', (e) => {
-        if (e.code !== 'Escape') return;
+    function togglePauseMenu(): void {
         if (menu.isOpen) {
             if (game) {
                 paused = false;
                 menu.close();
             }
         } else {
+            touch.releaseFlightInputs();
             paused = true;
             menu.open(game !== null);
         }
+    }
+
+    document.addEventListener('keydown', (e) => {
+        if (e.code === 'Escape') togglePauseMenu();
     });
 
     window.addEventListener('pagehide', saveIfIdle);
@@ -139,6 +145,7 @@ async function boot(): Promise<void> {
                 maneuverLine
             );
 
+            touch.setMapOpen(game.view === 'map');
             map.setVisible(game.view === 'map');
             if (game.view === 'map') map.update(game);
 

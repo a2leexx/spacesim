@@ -30,6 +30,35 @@ const AXIS_DEFS: { axis: ManeuverAxis; color: number }[] = [
     { axis: 'radial', color: 0xffb454 },
 ];
 const HANDLE_HIT_PX = 26;
+const TOUCH_HANDLE_HIT_PX = 36;
+const MOUSE_TAP_SLOP_PX = 4;
+const TOUCH_TAP_SLOP_PX = 12;
+const CLICK_SUPPRESS_WINDOW_MS = 350;
+
+export function tapSlopForPointer(pointerType: string): number {
+    return pointerType === 'touch' ? TOUCH_TAP_SLOP_PX : MOUSE_TAP_SLOP_PX;
+}
+
+export function isTouchDoubleTap(
+    prev: { x: number; y: number; t: number } | null,
+    x: number,
+    y: number,
+    t: number,
+    maxDelayMs = 300,
+    maxDistPx = 24
+): boolean {
+    if (!prev) return false;
+    return (
+        t - prev.t >= 0 &&
+        t - prev.t <= maxDelayMs &&
+        Math.hypot(x - prev.x, y - prev.y) <= maxDistPx
+    );
+}
+
+const DESKTOP_MAP_HELP =
+    'map — drag rotate · wheel zoom · click body target/ref · click empty clear target/ref · click orbit node · drag handles Δv · dblclick focus · ` clear target/ref · M return';
+const TOUCH_MAP_HELP =
+    'drag rotate · pinch zoom · tap body target/ref · tap line node · dbl-tap body focus';
 
 export function createMapBodyMesh(
     body: Body,
@@ -89,6 +118,7 @@ interface DragState {
     axisScreenY: number;
     dvPerPx: number;
     moved: boolean;
+    pointerType: string;
 }
 
 export class Map3DView {
@@ -129,8 +159,16 @@ export class Map3DView {
     private panel: ManeuverPanel;
     private approachPanel: ApproachPanel;
     private drag: DragState | null = null;
-    private pressStart: { x: number; y: number; pointerId: number } | null = null;
-    private suppressClick = false;
+    private pressStart: {
+        x: number;
+        y: number;
+        pointerId: number;
+        pointerType: string;
+    } | null = null;
+    private activePointers = new Set<number>();
+    private lastTouchTap: { x: number; y: number; t: number } | null = null;
+    private gestureWasMulti = false;
+    private suppressClickUntil = 0;
     private targetRing: THREE.Mesh;
     private focusId = 'star1';
     private resetFocusOnShow = false;
@@ -260,10 +298,9 @@ export class Map3DView {
         });
 
         this.help = document.createElement('div');
-        this.help.style.cssText =
-            'position:fixed;left:12px;bottom:12px;color:#8899aa;font:12px monospace;display:none;pointer-events:none;z-index:10';
-        this.help.textContent =
-            'map — drag rotate · wheel zoom · click body target/ref · click empty clear target/ref · click orbit node · drag handles Δv · dblclick focus · ` clear target/ref · M return';
+        this.help.className = 'map-help';
+        this.help.style.display = 'none';
+        this.help.textContent = DESKTOP_MAP_HELP;
         container.appendChild(this.help);
 
         canvas.addEventListener('click', this.onClick);
@@ -291,11 +328,29 @@ export class Map3DView {
         // Otherwise wheel/gesture input drives the flight and map cameras at once.
         this.controls.enabled = v;
         this.help.style.display = v ? 'block' : 'none';
+        if (v) {
+            const coarse =
+                typeof window.matchMedia === 'function' &&
+                window.matchMedia('(pointer: coarse)').matches;
+            this.help.textContent = coarse ? TOUCH_MAP_HELP : DESKTOP_MAP_HELP;
+        }
         this.approachPanel.setVisible(v);
+        if (v) {
+            // Start map view on touch with slim collapsed pills so the map is
+            // immediately visible; headers expand either card on tap.
+            const coarse =
+                typeof window.matchMedia === 'function' &&
+                window.matchMedia('(pointer: coarse)').matches;
+            this.approachPanel.setCollapsed(coarse);
+            this.panel.setCollapsed(coarse);
+        }
         this.approachMarkersGroup.visible = v;
         if (!v) {
             this.endDrag();
             this.pressStart = null;
+            this.activePointers.clear();
+            this.gestureWasMulti = false;
+            this.lastTouchTap = null;
             this.panel.update(null, '');
         }
         if (v) {
@@ -774,12 +829,16 @@ export class Map3DView {
         return pickTrajectoryTime(points, clickX, clickY);
     }
 
+    private armClickSuppress(): void {
+        // Time window (instead of a boolean reset by the first click) swallows
+        // every synthesized click of a multi-pointer release and still clears
+        // well before the user's next deliberate tap.
+        this.suppressClickUntil = performance.now() + CLICK_SUPPRESS_WINDOW_MS;
+    }
+
     private onClick = (e: MouseEvent): void => {
         if (!this.visible || !this.game) return;
-        if (this.suppressClick) {
-            this.suppressClick = false;
-            return;
-        }
+        if (performance.now() < this.suppressClickUntil) return;
         const hit = pickBody(this.screenPoints(), e.clientX, e.clientY);
         if (hit) {
             this.game.target = hit;
@@ -821,7 +880,20 @@ export class Map3DView {
 
     private onPointerDown = (e: PointerEvent): void => {
         if (!this.visible || !this.game || e.button !== 0) return;
-        this.pressStart = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
+        this.activePointers.add(e.pointerId);
+        if (this.activePointers.size >= 2) {
+            // Second finger: this is a pinch/dolly gesture, never a map tap.
+            this.gestureWasMulti = true;
+            this.pressStart = null;
+            this.armClickSuppress();
+            return;
+        }
+        this.pressStart = {
+            x: e.clientX,
+            y: e.clientY,
+            pointerId: e.pointerId,
+            pointerType: e.pointerType,
+        };
         const maneuver = this.game.maneuver;
         if (!maneuver || this.game.maneuverExecuting) return;
         const info = this.game.maneuverInfo();
@@ -837,6 +909,7 @@ export class Map3DView {
         const nodeScreen = this.projectPoint(nodePos);
 
         let best: { axis: ManeuverAxis; dist: number } | null = null;
+        const handleHitPx = e.pointerType === 'touch' ? TOUCH_HANDLE_HIT_PX : HANDLE_HIT_PX;
         for (const def of AXIS_DEFS) {
             const dir = f.basis[def.axis];
             for (const sign of [1, -1] as const) {
@@ -847,7 +920,7 @@ export class Map3DView {
                 };
                 const sp = this.projectPoint(p);
                 const d = Math.hypot(sp.x - e.clientX, sp.y - e.clientY);
-                if (d <= HANDLE_HIT_PX && (!best || d < best.dist)) {
+                if (d <= handleHitPx && (!best || d < best.dist)) {
                     best = { axis: def.axis, dist: d };
                 }
             }
@@ -879,8 +952,8 @@ export class Map3DView {
             axisScreenY,
             dvPerPx,
             moved: false,
+            pointerType: e.pointerType,
         };
-        this.suppressClick = false;
         this.controls.enabled = false;
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -891,7 +964,9 @@ export class Map3DView {
         if (!this.drag || e.pointerId !== this.drag.pointerId) return;
         const dx = e.clientX - this.drag.startX;
         const dy = e.clientY - this.drag.startY;
-        if (Math.hypot(dx, dy) > 4) this.drag.moved = true;
+        const moveSlop = this.drag.pointerType === 'touch' ? 8 : 2;
+        if (!this.drag.moved && Math.hypot(dx, dy) <= moveSlop) return;
+        this.drag.moved = true;
         const game = this.game;
         if (!game || !game.maneuver || game.maneuverExecuting) return;
         const along = dx * this.drag.axisScreenX + dy * this.drag.axisScreenY;
@@ -901,25 +976,41 @@ export class Map3DView {
     };
 
     private onPointerUp = (e: PointerEvent): void => {
+        this.activePointers.delete(e.pointerId);
+        if (this.gestureWasMulti) {
+            if (this.drag) this.endDrag();
+            this.armClickSuppress();
+            if (this.activePointers.size === 0) this.gestureWasMulti = false;
+            this.pressStart = null;
+            return;
+        }
         if (this.drag && e.pointerId === this.drag.pointerId) {
             this.endDrag();
             this.pressStart = null;
+            this.lastTouchTap = null;
             // A handle tap or drag also emits a click on the shared canvas; swallow it.
-            this.suppressClick = true;
-            window.setTimeout(() => {
-                this.suppressClick = false;
-            }, 0);
+            this.armClickSuppress();
             return;
         }
         if (this.pressStart && e.pointerId === this.pressStart.pointerId) {
-            const moved =
-                Math.hypot(e.clientX - this.pressStart.x, e.clientY - this.pressStart.y) > 4;
+            const { x, y, pointerType } = this.pressStart;
+            const moved = Math.hypot(e.clientX - x, e.clientY - y) > tapSlopForPointer(pointerType);
             this.pressStart = null;
-            if (moved) {
-                this.suppressClick = true;
-                window.setTimeout(() => {
-                    this.suppressClick = false;
-                }, 0);
+            if (moved || e.type === 'pointercancel') {
+                if (moved) this.armClickSuppress();
+                return;
+            }
+            if (pointerType === 'touch') {
+                const now = performance.now();
+                if (isTouchDoubleTap(this.lastTouchTap, e.clientX, e.clientY, now)) {
+                    this.lastTouchTap = null;
+                    if (this.visible && this.game) {
+                        const hit = pickBody(this.screenPoints(), e.clientX, e.clientY);
+                        if (hit) this.focusId = hit.id;
+                    }
+                } else {
+                    this.lastTouchTap = { x: e.clientX, y: e.clientY, t: now };
+                }
             }
         }
     };

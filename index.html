@@ -52,7 +52,7 @@
             #touch {
                 position: fixed;
                 inset: 0;
-                z-index: 5;
+                z-index: 8;
                 display: none;
                 pointer-events: none;
                 touch-action: none;
@@ -61,6 +61,13 @@
             }
             #touch.active {
                 display: block;
+            }
+            /* In map view the bottom flight controls give way to map gestures and
+               cards; the top bar stays above panels (z-index 8 vs 7). */
+            #touch.map-open #stick,
+            #touch.map-open #touch-roll,
+            #touch.map-open #touch-right {
+                display: none;
             }
             #touch button {
                 pointer-events: auto;
@@ -95,13 +102,13 @@
                 gap: 8px;
             }
             #touch-top button {
-                min-width: 52px;
-                height: 40px;
+                min-width: 50px;
+                height: 44px;
                 padding: 0 10px;
             }
             #touch-sas {
                 position: fixed;
-                top: 58px;
+                top: 62px;
                 left: 50%;
                 transform: translateX(-50%);
                 display: none;
@@ -171,6 +178,7 @@
             }
             .maneuver-panel {
                 position: fixed;
+                box-sizing: border-box;
                 top: 12px;
                 right: 12px;
                 z-index: 7;
@@ -193,10 +201,50 @@
             .maneuver-panel.open {
                 display: flex;
             }
+            .panel-title-btn {
+                display: block;
+                width: 100%;
+                margin: 0;
+                padding: 0;
+                background: transparent;
+                border: 0;
+                text-align: left;
+                font: inherit;
+                cursor: pointer;
+                user-select: none;
+                -webkit-user-select: none;
+                touch-action: manipulation;
+            }
+            .approach-panel.collapsed > :not(.approach-title),
+            .maneuver-panel.collapsed > :not(.maneuver-title) {
+                display: none !important;
+            }
+            .map-help {
+                position: fixed;
+                left: 12px;
+                right: 12px;
+                bottom: 10px;
+                color: #8899aa;
+                font:
+                    12px/1.4 ui-monospace,
+                    monospace;
+                text-align: center;
+                text-shadow: 0 0 4px #000;
+                pointer-events: none;
+                z-index: 6;
+            }
             .maneuver-title {
                 font-weight: 600;
                 color: #ffdd66;
                 letter-spacing: 0.04em;
+            }
+            .approach-title::before,
+            .maneuver-title::before {
+                content: '▾ ';
+            }
+            .approach-panel.collapsed .approach-title::before,
+            .maneuver-panel.collapsed .maneuver-title::before {
+                content: '▸ ';
             }
             .maneuver-status {
                 color: #9ef0a0;
@@ -264,6 +312,7 @@
             }
             .approach-panel {
                 position: fixed;
+                box-sizing: border-box;
                 top: 12px;
                 right: 12px;
                 z-index: 7;
@@ -301,6 +350,7 @@
             }
             .approach-select {
                 flex: 1;
+                min-width: 0;
                 max-width: 240px;
                 color: #cfe3ff;
                 background: rgba(30, 44, 64, 0.9);
@@ -329,9 +379,12 @@
             }
             .approach-list {
                 display: flex;
+                flex: 1 1 auto;
                 flex-direction: column;
                 gap: 2px;
+                min-height: 0;
                 overflow-y: auto;
+                overflow-x: hidden;
             }
             .approach-section {
                 margin-top: 3px;
@@ -375,13 +428,67 @@
                 .maneuver-panel {
                     top: 58px;
                     right: 8px;
-                    width: 204px;
+                    width: min(236px, calc(100vw - 16px));
                     padding: 8px;
                 }
+                .maneuver-axis-button {
+                    flex-shrink: 0;
+                    width: 36px;
+                    height: 34px;
+                }
+                .maneuver-action {
+                    height: 36px;
+                }
+                .maneuver-summary {
+                    white-space: normal;
+                }
                 .approach-panel {
+                    top: 58px;
+                    left: 8px;
                     right: 8px;
-                    width: 320px;
+                    width: auto;
+                    max-width: none;
                     padding: 8px;
+                    font-size: 12px;
+                }
+                .approach-panel.landscape {
+                    right: auto;
+                    width: min(46vw, 360px);
+                }
+                .approach-title,
+                .maneuver-title {
+                    min-height: 26px;
+                    line-height: 26px;
+                }
+                .approach-panel.collapsed,
+                .maneuver-panel.collapsed {
+                    padding: 6px 10px;
+                }
+                .approach-select {
+                    max-width: none;
+                    min-height: 36px;
+                    font-size: 16px;
+                }
+                .approach-input {
+                    box-sizing: border-box;
+                    width: 100%;
+                    min-height: 36px;
+                    font-size: 16px;
+                }
+                .approach-row {
+                    min-height: 34px;
+                    font-size: 12px;
+                    line-height: 1.35;
+                    white-space: normal;
+                    overflow-wrap: break-word;
+                }
+                /* Cards sit in the HUD band; avoid two overlapping text layers. */
+                body:has(.approach-panel.open) #hud,
+                body:has(.maneuver-panel.open) #hud {
+                    display: none;
+                }
+                .map-help {
+                    font-size: 11px;
                 }
             }
             .game-menu {

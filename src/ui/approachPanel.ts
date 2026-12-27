@@ -63,6 +63,43 @@ export function formatApproachRow(row: ApproachRowView): string {
     return `${row.name} · alt ${fmt(row.altitude)} · T+ ${tPlus} · ${formatRelativeSpeed(row.relativeSpeed)}`;
 }
 
+export const COARSE_TOP_BAR_CLEARANCE = 58;
+
+// Vertical placement of the approaches card. On coarse pointers the card lives
+// below the top touch bar (and below an open maneuver card in portrait), with
+// max-height capped to the actual space left above the map help line. Landscape
+// places the two cards side by side, so approaches starts at top-bar clearance.
+export function approachPanelVerticalLayout(
+    anchorBottom: number,
+    anchorOpen: boolean,
+    coarse: boolean,
+    landscape: boolean,
+    viewportHeight: number,
+    bottomReserve = 48
+): { top: number; maxHeight: number | null } {
+    if (!coarse) {
+        return {
+            top: anchorOpen ? Math.round(anchorBottom + 8) : 12,
+            maxHeight: null,
+        };
+    }
+    const top =
+        !landscape && anchorOpen
+            ? Math.max(COARSE_TOP_BAR_CLEARANCE, Math.round(anchorBottom + 6))
+            : COARSE_TOP_BAR_CLEARANCE;
+    const maxHeight = Math.max(100, Math.round(viewportHeight - top - bottomReserve));
+    return { top, maxHeight };
+}
+
+// Signature of section/row identity and order only (excludes changing numbers).
+// Used so live T+/altitude text edits update buttons in place instead of
+// detaching the <button> under a finger between pointerdown and click.
+export function approachStructureSignature(
+    entries: { kind: string; lines: { key: string }[] }[]
+): string {
+    return entries.map((e) => `${e.kind}:${e.lines.map((l) => l.key).join(',')}`).join('|');
+}
+
 export class ApproachPanel {
     private root: HTMLDivElement;
     private frameSelect: HTMLSelectElement;
@@ -73,7 +110,8 @@ export class ApproachPanel {
     private lastAppliedManualText = '';
     private list: HTMLDivElement;
     private optionsSignature = '';
-    private rowsSignature = '';
+    private structureSignature = '';
+    private rowButtons = new Map<string, HTMLButtonElement>();
 
     constructor(
         container: HTMLElement,
@@ -84,9 +122,14 @@ export class ApproachPanel {
         this.root.className = 'approach-panel';
         this.root.addEventListener('pointerdown', (e) => e.stopPropagation());
 
-        const title = document.createElement('div');
-        title.className = 'approach-title';
+        const title = document.createElement('button');
+        title.type = 'button';
+        title.className = 'approach-title panel-title-btn';
         title.textContent = 'APPROACHES';
+        title.setAttribute('aria-expanded', 'true');
+        title.addEventListener('click', () => {
+            this.setCollapsed(!this.root.classList.contains('collapsed'));
+        });
         this.root.appendChild(title);
 
         const frameRow = document.createElement('label');
@@ -188,6 +231,13 @@ export class ApproachPanel {
         this.root.classList.toggle('open', visible);
     }
 
+    setCollapsed(collapsed: boolean): void {
+        this.root.classList.toggle('collapsed', collapsed);
+        this.root
+            .querySelector('.approach-title')
+            ?.setAttribute('aria-expanded', String(!collapsed));
+    }
+
     private syncSelectOptions(
         bodies: ApproachBodyOption[],
         targetAvailable: boolean,
@@ -258,11 +308,23 @@ export class ApproachPanel {
         const status = truncated ? 'horizon cut short' : '';
         if (this.statusEl.textContent !== status) this.statusEl.textContent = status;
         this.statusEl.classList.toggle('warn', truncated);
-        if (this.anchor) {
-            const open = this.anchor.classList.contains('open');
-            const bottom = open ? this.anchor.getBoundingClientRect().bottom : 12;
-            this.root.style.top = `${Math.round(bottom + (open ? 8 : 0))}px`;
-        }
+        const anchorOpen = this.anchor?.classList.contains('open') ?? false;
+        const anchorBottom =
+            anchorOpen && this.anchor ? this.anchor.getBoundingClientRect().bottom : 12;
+        const coarse =
+            typeof window.matchMedia === 'function' &&
+            window.matchMedia('(pointer: coarse)').matches;
+        const landscape = window.innerWidth > window.innerHeight;
+        const layout = approachPanelVerticalLayout(
+            anchorBottom,
+            anchorOpen,
+            coarse,
+            landscape,
+            window.innerHeight
+        );
+        this.root.classList.toggle('landscape', coarse && landscape);
+        this.root.style.top = `${layout.top}px`;
+        this.root.style.maxHeight = layout.maxHeight === null ? '' : `${layout.maxHeight}px`;
         this.syncSelectOptions(bodies, targetAvailable, frameChoice, bodyFilter);
 
         const entries: { title: string; kind: string; rows: ApproachRowView[] }[] = [
@@ -278,9 +340,34 @@ export class ApproachPanel {
                 warn: row.altitude < 0,
             })),
         }));
-        const signature = JSON.stringify([rendered, selectedKey]);
-        if (signature === this.rowsSignature) return;
-        this.rowsSignature = signature;
+        const structure = approachStructureSignature(rendered);
+
+        const nextButtons = new Map<string, HTMLButtonElement>();
+        for (const section of rendered) {
+            for (const line of section.lines) {
+                let button = this.rowButtons.get(line.key);
+                if (!button) {
+                    button = document.createElement('button');
+                    button.type = 'button';
+                    const key = line.key;
+                    button.addEventListener('click', () => this.callbacks.onSelect(key));
+                }
+                if (button.textContent !== line.text) button.textContent = line.text;
+                button.className = [
+                    'approach-row',
+                    section.kind,
+                    line.warn ? 'warn' : '',
+                    line.key === selectedKey ? 'selected' : '',
+                ]
+                    .filter(Boolean)
+                    .join(' ');
+                nextButtons.set(line.key, button);
+            }
+        }
+        this.rowButtons = nextButtons;
+
+        if (structure === this.structureSignature) return;
+        this.structureSignature = structure;
 
         const children: HTMLElement[] = [];
         for (const section of rendered) {
@@ -295,19 +382,7 @@ export class ApproachPanel {
                 children.push(empty);
             }
             for (const line of section.lines) {
-                const button = document.createElement('button');
-                button.type = 'button';
-                button.className = [
-                    'approach-row',
-                    section.kind,
-                    line.warn ? 'warn' : '',
-                    line.key === selectedKey ? 'selected' : '',
-                ]
-                    .filter(Boolean)
-                    .join(' ');
-                button.textContent = line.text;
-                button.addEventListener('click', () => this.callbacks.onSelect(line.key));
-                children.push(button);
+                children.push(nextButtons.get(line.key)!);
             }
         }
         this.list.replaceChildren(...children);

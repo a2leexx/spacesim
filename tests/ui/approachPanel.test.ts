@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+    approachPanelVerticalLayout,
+    approachStructureSignature,
     formatApproachRow,
     formatRelativeSpeed,
     parseHorizonInput,
@@ -49,5 +51,44 @@ describe('parseHorizonInput', () => {
         for (const value of ['abc', '30', '0d', '-5d', '1x', '101y']) {
             expect(parseHorizonInput(value).ok).toBe(false);
         }
+    });
+});
+
+describe('approachPanelVerticalLayout', () => {
+    it('keeps desktop placement below anchor and leaves CSS max-height in charge', () => {
+        expect(approachPanelVerticalLayout(200, true, false, false, 800)).toEqual({
+            top: 208,
+            maxHeight: null,
+        });
+        expect(approachPanelVerticalLayout(12, false, false, false, 800).top).toBe(12);
+    });
+
+    it('clears the top touch bar on coarse portrait and reserves space above map help', () => {
+        const closed = approachPanelVerticalLayout(12, false, true, false, 719);
+        expect(closed.top).toBe(58);
+        expect(closed.maxHeight).not.toBeNull();
+        expect(closed.top + closed.maxHeight!).toBe(719 - 48);
+
+        const belowAnchor = approachPanelVerticalLayout(310, true, true, false, 719);
+        expect(belowAnchor.top).toBe(316);
+        expect(belowAnchor.top + belowAnchor.maxHeight!).toBe(719 - 48);
+    });
+
+    it('places cards independently below the top bar in coarse landscape', () => {
+        const layout = approachPanelVerticalLayout(300, true, true, true, 390);
+        expect(layout.top).toBe(58);
+        expect(layout.top + layout.maxHeight!).toBe(390 - 48);
+        expect(layout.maxHeight).toBeGreaterThanOrEqual(100);
+    });
+});
+
+describe('approachStructureSignature', () => {
+    it('ignores numeric row updates and changes only with row keys or order', () => {
+        const base = [{ kind: 'coast', lines: [{ key: 'coast:a' }, { key: 'coast:b' }] }];
+        const reordered = [{ kind: 'coast', lines: [{ key: 'coast:b' }, { key: 'coast:a' }] }];
+        const fewer = [{ kind: 'coast', lines: [{ key: 'coast:a' }] }];
+        expect(approachStructureSignature(base)).toBe(approachStructureSignature(base));
+        expect(approachStructureSignature(base)).not.toBe(approachStructureSignature(reordered));
+        expect(approachStructureSignature(base)).not.toBe(approachStructureSignature(fewer));
     });
 });

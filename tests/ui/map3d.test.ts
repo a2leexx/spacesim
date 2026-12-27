@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { createMapBodyMesh } from '../../src/ui/map3d';
+import { createMapBodyMesh, isTouchDoubleTap, tapSlopForPointer } from '../../src/ui/map3d';
 import { createUniverseWorld } from '../../src/content/world';
 
 const world = createUniverseWorld();
@@ -23,5 +23,20 @@ describe('createMapBodyMesh', () => {
         };
         const mesh = createMapBodyMesh(world.byId.get('star1')!, provider);
         expect((mesh.material as THREE.MeshStandardMaterial).emissiveIntensity).toBe(2);
+    });
+});
+
+describe('map touch tap policy', () => {
+    it('allows finger jitter for touch while keeping mouse clicks precise', () => {
+        expect(tapSlopForPointer('touch')).toBe(12);
+        expect(tapSlopForPointer('mouse')).toBe(4);
+    });
+
+    it('detects a quick double tap near the first tap and rejects slow or far taps', () => {
+        const prev = { x: 100, y: 200, t: 1000 };
+        expect(isTouchDoubleTap(null, 100, 200, 1050)).toBe(false);
+        expect(isTouchDoubleTap(prev, 108, 208, 1240)).toBe(true);
+        expect(isTouchDoubleTap(prev, 100, 200, 1360)).toBe(false);
+        expect(isTouchDoubleTap(prev, 130, 200, 1100)).toBe(false);
     });
 });

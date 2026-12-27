@@ -30,10 +30,13 @@ export class TouchControls {
     private throttleDown = false;
     private rollLeft = false;
     private rollRight = false;
+    private mapOpen = false;
+    private resetStickInput: () => void = () => {};
 
     constructor(
         container: HTMLElement,
-        private input: Input
+        private input: Input,
+        private callbacks: { toggleMenu?: () => void } = {}
     ) {
         this.el = document.createElement('div');
         this.el.id = 'touch';
@@ -53,12 +56,42 @@ export class TouchControls {
         const help = document.getElementById('help');
         if (help) help.style.display = on ? 'none' : '';
         document.getElementById('hud')?.classList.toggle('touch', on);
-        if (!on) this.closeSasMenu();
+        if (!on) {
+            this.closeSasMenu();
+            this.releaseFlightInputs();
+        }
+    }
+
+    // Hides bottom flight controls over the map and clears any held flight axes
+    // so entering or leaving map view never leaves pitch/roll/throttle stuck.
+    setMapOpen(mapOpen: boolean): void {
+        if (this.mapOpen === mapOpen) return;
+        this.mapOpen = mapOpen;
+        this.el.classList.toggle('map-open', mapOpen);
+        if (mapOpen) {
+            this.releaseFlightInputs();
+            this.closeSasMenu();
+        }
+    }
+
+    releaseFlightInputs(): void {
+        this.throttleUp = false;
+        this.throttleDown = false;
+        this.rollLeft = false;
+        this.rollRight = false;
+        this.el
+            .querySelectorAll('#touch-roll button.on, #touch-right button.on')
+            .forEach((b) => b.classList.remove('on'));
+        this.updateThrottle();
+        this.updateRoll();
+        this.resetStickInput();
     }
 
     private build(): void {
         const top = document.createElement('div');
         top.id = 'touch-top';
+        const menuButton = this.button(top, '≡', () => this.callbacks.toggleMenu?.());
+        menuButton.setAttribute('aria-label', 'Toggle menu');
         // Tapping SAS opens the mode menu. HOLD is the plain on/off toggle.
         this.sasButton = this.button(top, 'SAS', () => this.toggleSasMenu());
         this.button(top, '≪', () => this.input.press('warp-'));
@@ -220,6 +253,7 @@ export class TouchControls {
             const r = this.stick.getBoundingClientRect();
             apply(e.clientX - r.left - radius, e.clientY - r.top - radius);
         });
+        this.resetStickInput = reset;
         const end = (e: PointerEvent): void => {
             if (e.pointerId === pointerId) reset();
         };
