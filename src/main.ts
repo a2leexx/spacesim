@@ -15,6 +15,10 @@ import { readSave, writeSave, clearSave } from './save/saveStore';
 // Autosave cadence. Saves are only written while the engine is off, so this
 // checkpoints the last resting/idle state rather than a transient burn.
 const AUTOSAVE_SECONDS = 5;
+// Cap scene drawing to 60 Hz on high-refresh (ProMotion) displays; physics keeps
+// stepping on every rAF. 1.5 ms tolerance avoids jitter skipping every 3rd frame.
+const TARGET_RENDER_FPS = 60;
+const MIN_RENDER_INTERVAL_MS = TARGET_RENDER_FPS > 0 ? 1000 / TARGET_RENDER_FPS - 1.5 : 0;
 
 const WORLD_FACTORIES: Record<WorldId, () => World> = {
     universe: createUniverseWorld,
@@ -92,13 +96,18 @@ async function boot(): Promise<void> {
     window.addEventListener('pagehide', saveIfIdle);
 
     let last = performance.now();
+    let lastRender = -Infinity;
     const loop = (now: number): void => {
         const dt = Math.min((now - last) / 1000, 0.1);
         last = now;
         if (game && !paused) {
             game.command = input.consume();
             game.update(dt);
-            scene.render(game);
+            const renderFrame = now - lastRender >= MIN_RENDER_INTERVAL_MS;
+            if (renderFrame) {
+                lastRender = now;
+                scene.render(game);
+            }
 
             const h = game.hudValues();
             let targetLine = '';
@@ -147,7 +156,7 @@ async function boot(): Promise<void> {
 
             touch.setMapOpen(game.view === 'map');
             map.setVisible(game.view === 'map');
-            if (game.view === 'map') map.update(game);
+            if (renderFrame && game.view === 'map') map.update(game);
 
             sinceSave += dt;
             if (sinceSave >= AUTOSAVE_SECONDS) {
