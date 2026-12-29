@@ -6,6 +6,7 @@ import { SurfaceTextureBaker } from './SurfaceTextureBaker';
 import { permutationTexture } from './terrain/GpuTerrainField';
 import type { SkyFillLight } from './SkyFillLight';
 import type { PlanetHorizonOcclusion } from './PlanetHorizon';
+import type { AerialPerspective } from './AerialPerspective';
 
 export class SurfaceMaterialCache {
     private entries = new Map<string, SurfaceEntry>();
@@ -15,7 +16,8 @@ export class SurfaceMaterialCache {
         renderer: THREE.WebGLRenderer,
         private faceSize = 1024,
         private skyFill?: SkyFillLight,
-        private horizon?: PlanetHorizonOcclusion
+        private horizon?: PlanetHorizonOcclusion,
+        private aerial?: AerialPerspective
     ) {
         this.baker = new SurfaceTextureBaker(renderer, faceSize);
     }
@@ -38,7 +40,8 @@ export class SurfaceMaterialCache {
                         'gpuTerrain',
                         target,
                         this.skyFill,
-                        this.horizon
+                        this.horizon,
+                        this.aerial
                     ),
                 },
                 target,

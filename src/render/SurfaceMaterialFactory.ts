@@ -6,6 +6,7 @@ import { permutationTexture } from './terrain/GpuTerrainField';
 import { applyGpuTerrainVertex } from './terrain/TerrainVertexShader';
 import { applySkyFill, type SkyFillLight } from './SkyFillLight';
 import { applyPlanetHorizonOcclusion, type PlanetHorizonOcclusion } from './PlanetHorizon';
+import { applyAerialPerspective, type AerialPerspective } from './AerialPerspective';
 
 export type SurfaceGeometryKind = 'sphere' | 'gpuTerrain';
 
@@ -35,7 +36,8 @@ export function createProceduralSurfaceMaterial(
     body: Body,
     kind: SurfaceGeometryKind,
     skyFill?: SkyFillLight,
-    horizon?: PlanetHorizonOcclusion
+    horizon?: PlanetHorizonOcclusion,
+    aerial?: AerialPerspective
 ): THREE.MeshStandardMaterial {
     const material = baseMaterial(true, kind);
     const permTexture = permutationTexture(body);
@@ -60,6 +62,8 @@ export function createProceduralSurfaceMaterial(
     material.addEventListener('dispose', () => permTexture.dispose());
     if (skyFill && kind === 'gpuTerrain') applySkyFill(material, skyFill);
     if (horizon && kind === 'gpuTerrain') applyPlanetHorizonOcclusion(material, horizon);
+    if (aerial && kind === 'gpuTerrain' && body.atmosphere)
+        applyAerialPerspective(material, aerial);
     return material;
 }
 
@@ -68,7 +72,8 @@ function createBakedMaterial(
     kind: SurfaceGeometryKind,
     target: THREE.WebGLCubeRenderTarget,
     skyFill?: SkyFillLight,
-    horizon?: PlanetHorizonOcclusion
+    horizon?: PlanetHorizonOcclusion,
+    aerial?: AerialPerspective
 ): THREE.MeshStandardMaterial {
     const material = baseMaterial(false, kind);
     material.customProgramCacheKey = () => `planet-surface-cubemap-${kind}`;
@@ -95,6 +100,8 @@ function createBakedMaterial(
     };
     if (skyFill && kind === 'gpuTerrain') applySkyFill(material, skyFill);
     if (horizon && kind === 'gpuTerrain') applyPlanetHorizonOcclusion(material, horizon);
+    if (aerial && kind === 'gpuTerrain' && body.atmosphere)
+        applyAerialPerspective(material, aerial);
     return material;
 }
 
@@ -103,10 +110,11 @@ export function createSurfaceMaterials(
     kind: SurfaceGeometryKind,
     target: THREE.WebGLCubeRenderTarget,
     skyFill?: SkyFillLight,
-    horizon?: PlanetHorizonOcclusion
+    horizon?: PlanetHorizonOcclusion,
+    aerial?: AerialPerspective
 ): SurfaceMaterialVariants {
     return {
-        procedural: createProceduralSurfaceMaterial(body, kind, skyFill, horizon),
-        baked: createBakedMaterial(body, kind, target, skyFill, horizon),
+        procedural: createProceduralSurfaceMaterial(body, kind, skyFill, horizon, aerial),
+        baked: createBakedMaterial(body, kind, target, skyFill, horizon, aerial),
     };
 }

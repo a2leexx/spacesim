@@ -8,6 +8,7 @@ import { TerrainTileScheduler } from './TerrainTileScheduler';
 import type { TerrainLeaf } from './TerrainTypes';
 import type { SkyFillLight } from '../SkyFillLight';
 import type { PlanetHorizonOcclusion } from '../PlanetHorizon';
+import type { AerialPerspective } from '../AerialPerspective';
 
 export function terrainAnchor(
     node: TerrainLeaf['node'],
@@ -30,13 +31,15 @@ export class GpuTerrain {
         scene: THREE.Scene,
         private renderer: THREE.WebGLRenderer,
         skyFill?: SkyFillLight,
-        horizon?: PlanetHorizonOcclusion
+        horizon?: PlanetHorizonOcclusion,
+        aerial?: AerialPerspective
     ) {
         this.meshRenderer = new PlanetSurfaceMeshRenderer(
             scene,
             TERRAIN_ATLAS_CAPACITY,
             skyFill,
-            horizon
+            horizon,
+            aerial
         );
     }
 

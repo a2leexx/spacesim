@@ -16,6 +16,7 @@ import { surfaceHeight } from '../sim/terrain/TerrainField';
 import { SkyFillLight } from './SkyFillLight';
 import { SunEclipse, type EclipseOccluder } from './SunEclipse';
 import { PlanetHorizonOcclusion } from './PlanetHorizon';
+import { AerialPerspective } from './AerialPerspective';
 
 const _drawingBufferSize = new THREE.Vector2();
 // Time constant (seconds) for smoothly rotating the camera "up" toward its
@@ -42,6 +43,7 @@ export class SceneManager {
     private skyFill = new SkyFillLight();
     private sunEclipse = new SunEclipse();
     private planetHorizon = new PlanetHorizonOcclusion();
+    private aerialPerspective = new AerialPerspective();
     // The opaque scene is captured here so stars can read its depth before
     // drawing; the colour attachment is composited to the screen afterwards.
     private sceneTarget: THREE.WebGLRenderTarget;
@@ -112,7 +114,8 @@ export class SceneManager {
             this.renderer,
             1024,
             this.skyFill,
-            this.planetHorizon
+            this.planetHorizon,
+            this.aerialPerspective
         );
         this.surfaces = surfaces;
         this.planetView = new PlanetView(
@@ -120,7 +123,8 @@ export class SceneManager {
             surfaces,
             this.renderer,
             this.skyFill,
-            this.planetHorizon
+            this.planetHorizon,
+            this.aerialPerspective
         );
         this.shipView = new ShipView(this.scene, this.skyFill, this.sunEclipse);
         this.skybox = new Skybox(this.scene);
@@ -254,6 +258,13 @@ export class SceneManager {
             if (this.upCurrent === null) this.upCurrent = target;
             else this.smoothUp(target, dt);
             this.controls.update(dt, v3(0, 0, 0), this.upCurrent!);
+            this.aerialPerspective.update(
+                game.central,
+                planetRel,
+                toStar,
+                this.camera.position,
+                starAngular
+            );
             this.renderView(game, origin);
         }
     }

@@ -16,6 +16,7 @@ import { GpuTerrain, type TerrainLeaf } from './terrain/GpuTerrain';
 import type { Game } from '../game';
 import type { SkyFillLight } from './SkyFillLight';
 import type { PlanetHorizonOcclusion } from './PlanetHorizon';
+import type { AerialPerspective } from './AerialPerspective';
 
 export {
     cubeToSphere,
@@ -116,9 +117,10 @@ export class PlanetQuadtree {
         private surfaces: SurfaceMaterialCache,
         renderer: THREE.WebGLRenderer,
         skyFill?: SkyFillLight,
-        horizon?: PlanetHorizonOcclusion
+        horizon?: PlanetHorizonOcclusion,
+        aerial?: AerialPerspective
     ) {
-        this.gpu = new GpuTerrain(scene, renderer, skyFill, horizon);
+        this.gpu = new GpuTerrain(scene, renderer, skyFill, horizon, aerial);
     }
 
     update(game: Game, planetPos: Vec3, origin: Vec3): void {
