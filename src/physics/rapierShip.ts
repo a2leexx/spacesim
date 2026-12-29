@@ -16,6 +16,10 @@ const RESET_SPEED = 5; // transfer local speed into the frame above this
 // Max ground displacement per physics substep. Larger per-step kinematic moves let
 // the contact solver slip the ship into the thin trimesh at high frame speed.
 const MAX_SUBSTEP_DIST = 0.5;
+// Ground-contact micro-substeps only matter near trimeshes; well above the surface
+// a small fixed count integrates forces without dozens of costly world.step() calls.
+export const FREE_FLIGHT_SUBSTEPS = 4;
+export const FREE_FLIGHT_MIN_CLEARANCE = 500;
 
 export class RapierShip {
     private world: RAPIER.World;
@@ -74,18 +78,27 @@ export class RapierShip {
         this.ground.rebuild(body, shipLocal, this.origin);
     }
 
-    step(dt: number, accelWorld: Vec3, thrustAccel: number, torqueBody: Vec3): void {
-        // The frame carries the accumulated velocity, so every step the whole ground
-        // slides by frameVel*dt. At high frame speed a single large kinematic jump
-        // makes the solver lose grip: the ship rides the ground but slips deeper each
-        // frame and eventually wedges inside the thin trimesh. Split the frame into
-        // enough substeps to keep each ground move small — CCD and the contact solver
-        // then keep the ship on the surface.
+    step(
+        dt: number,
+        accelWorld: Vec3,
+        thrustAccel: number,
+        torqueBody: Vec3,
+        groundClearance?: number
+    ): void {
+        // Near the ground, kinematic ground jumps per step must stay below
+        // MAX_SUBSTEP_DIST so the contact solver keeps grip on the trimesh. Far above
+        // the terrain contacts cannot happen this frame; stepping 50–64 times there
+        // only burns CPU on world.step() and can lock a slow device into a feedback
+        // loop (slow frame → larger dt → more requested substeps).
         const lv = this.body.linvel();
         const relSpeed =
             Math.hypot(this.frameVel.x, this.frameVel.y, this.frameVel.z) +
             Math.hypot(lv.x, lv.y, lv.z);
-        const subSteps = Math.min(64, Math.max(1, Math.ceil((relSpeed * dt) / MAX_SUBSTEP_DIST)));
+        const contactReach = Math.max(FREE_FLIGHT_MIN_CLEARANCE, relSpeed * dt * 2 + 100);
+        const clearOfGround = groundClearance !== undefined && groundClearance > contactReach;
+        const subSteps = clearOfGround
+            ? FREE_FLIGHT_SUBSTEPS
+            : Math.min(64, Math.max(1, Math.ceil((relSpeed * dt) / MAX_SUBSTEP_DIST)));
         const subDt = dt / subSteps;
         this.world.timestep = subDt;
 

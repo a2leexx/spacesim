@@ -1,7 +1,12 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { v3, scale, norm } from '../../src/sim/vec3';
-import { heightAt, RapierShip, SHIP_HALF_HEIGHT } from '../../src/physics/rapierShip';
+import {
+    FREE_FLIGHT_SUBSTEPS,
+    heightAt,
+    RapierShip,
+    SHIP_HALF_HEIGHT,
+} from '../../src/physics/rapierShip';
 import { surfaceHeight } from '../../src/sim/terrain/TerrainField';
 import { quatRotate, quatFromAxisAngle } from '../../src/sim/ship';
 import { elementsFromState, propagate } from '../../src/sim/kepler';
@@ -309,4 +314,43 @@ describe('RapierShip', () => {
             }
         }
     );
+
+    it('clear of ground at high speed steps a small fixed count instead of saturating substeps', () => {
+        const rs = new RapierShip(1000);
+        rs.seed(shipState(v3(0, body.radius + 25_000, 0), v3(0, 0, 0)));
+        const world = (rs as unknown as { world: { step: () => void } }).world;
+        const origStep = world.step.bind(world);
+        let calls = 0;
+        world.step = () => {
+            calls++;
+            origStep();
+        };
+        const prevFrameVel = rs as unknown as { frameVel: { x: number; y: number; z: number } };
+        prevFrameVel.frameVel = { x: 1500, y: 0, z: 0 };
+        rs.step(0.07, v3(0, -9, 0), 0, v3(0, 0, 0), 25_000);
+        expect(calls).toBe(FREE_FLIGHT_SUBSTEPS);
+    });
+
+    it('keeps contact micro-substeps when close to ground or clearance is omitted', () => {
+        const rs = new RapierShip(1000);
+        rs.seed(shipState(v3(0, body.radius + 40, 0), v3(0, 0, 0)));
+        const world = (rs as unknown as { world: { step: () => void } }).world;
+        const origStep = world.step.bind(world);
+        let calls = 0;
+        world.step = () => {
+            calls++;
+            origStep();
+        };
+        (rs as unknown as { frameVel: { x: number; y: number; z: number } }).frameVel = {
+            x: 1500,
+            y: 0,
+            z: 0,
+        };
+        rs.step(0.07, v3(0, -9, 0), 0, v3(0, 0, 0), 40);
+        expect(calls).toBeGreaterThan(FREE_FLIGHT_SUBSTEPS);
+
+        calls = 0;
+        rs.step(0.07, v3(0, -9, 0), 0, v3(0, 0, 0));
+        expect(calls).toBeGreaterThan(FREE_FLIGHT_SUBSTEPS);
+    });
 });

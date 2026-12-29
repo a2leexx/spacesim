@@ -1,4 +1,4 @@
-import { v3, add, sub, len, scale, cross, dot, type Vec3 } from './sim/vec3';
+import { v3, add, sub, len, scale, norm, cross, dot, type Vec3 } from './sim/vec3';
 import { createWorld, bodyPosition, bodyVelocity, dominantBody, type World } from './sim/world';
 import { accelerationAt } from './sim/gravity';
 import { dragAccel } from './sim/atmosphere';
@@ -586,7 +586,9 @@ export class Game {
             const centrifugal = scale(cross(w, cross(w, cur.r)), -1);
             const accelWorld = add(add(add(g, drag), coriolis), centrifugal);
             const thrustAccel = this.ship.throttle * this.ship.thrustAccel;
-            this.rapier.step(dtReal, accelWorld, thrustAccel, torqueBody);
+            const terrainHeight = surfaceHeight(dom, scale(norm(cur.r), dom.radius));
+            const groundClearance = localAlt - terrainHeight;
+            this.rapier.step(dtReal, accelWorld, thrustAccel, torqueBody, groundClearance);
             const st = this.rapier.state();
             this.time += dtReal;
             const ppNew = bodyPosition(this.fullWorld, dom.id, this.time);
