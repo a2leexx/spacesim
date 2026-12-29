@@ -13,8 +13,11 @@ export class TerrainTileCache {
         let tile = this.tiles.get(id);
         if (!tile) {
             tile = createTerrainTile(body, node);
-            this.tiles.set(id, tile);
+        } else {
+            // Refresh insertion order so pruneToLimit drops the oldest tiles first.
+            this.tiles.delete(id);
         }
+        this.tiles.set(id, tile);
         return tile;
     }
 
@@ -24,6 +27,22 @@ export class TerrainTileCache {
         const retained = new Set(nodes.map((node) => terrainTileId({ bodyId: body.id, ...node })));
         for (const id of this.tiles.keys()) {
             if (!retained.has(id)) this.tiles.delete(id);
+        }
+    }
+
+    // Keep recently used tiles beyond the current active set so oscillating leaves
+    // do not re-run CPU height noise generation on every return.
+    pruneToLimit(body: Body, keepNodes: readonly QNode[], maxEntries: number): void {
+        if (this.bodyId !== body.id) this.clear();
+        this.bodyId = body.id;
+        if (this.tiles.size <= maxEntries) return;
+        const protectedIds = new Set(
+            keepNodes.map((n) => terrainTileId({ bodyId: body.id, ...n }))
+        );
+        for (const id of this.tiles.keys()) {
+            if (this.tiles.size <= maxEntries) break;
+            if (protectedIds.has(id)) continue;
+            this.tiles.delete(id);
         }
     }
 
