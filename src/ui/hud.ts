@@ -44,7 +44,8 @@ export class Hud {
         sasMode: string | null,
         sasRefName: string | null = null,
         targetLine = '',
-        maneuverLine = ''
+        maneuverLine = '',
+        gpuLine = ''
     ): void {
         const sasLabel = sasMode
             ? `   SAS ${sasMode.replaceAll('-', ' ').toUpperCase()}${
@@ -57,6 +58,7 @@ export class Hud {
             `alt: ${fmt(h.altitude)}   spd: ${fmt(h.speed)}\n` +
             `apo: ${fmt(h.apoapsis)}   peri: ${fmt(h.periapsis)}   T: ${fmtTime(h.period)}` +
             (maneuverLine ? `\n${maneuverLine}` : '') +
-            (targetLine ? `\n${targetLine}` : '');
+            (targetLine ? `\n${targetLine}` : '') +
+            (gpuLine ? `\n${gpuLine}` : '');
     }
 }

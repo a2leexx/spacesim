@@ -17,6 +17,7 @@ import { SkyFillLight } from './SkyFillLight';
 import { SunEclipse, type EclipseOccluder } from './SunEclipse';
 import { PlanetHorizonOcclusion } from './PlanetHorizon';
 import { AerialPerspective } from './AerialPerspective';
+import { GpuFrameTimer } from './GpuFrameTimer';
 
 const _drawingBufferSize = new THREE.Vector2();
 // Time constant (seconds) for smoothly rotating the camera "up" toward its
@@ -27,6 +28,7 @@ const CAM_CLEAR = 1;
 
 export class SceneManager {
     private renderer: THREE.WebGLRenderer;
+    private frameTimer: GpuFrameTimer;
     private scene: THREE.Scene;
     private starScene: THREE.Scene;
     private camera: THREE.PerspectiveCamera;
@@ -64,6 +66,7 @@ export class SceneManager {
         this.renderer.setPixelRatio(window.devicePixelRatio);
         this.renderer.setSize(window.innerWidth, window.innerHeight);
         container.appendChild(this.renderer.domElement);
+        this.frameTimer = new GpuFrameTimer(this.renderer.getContext() as WebGL2RenderingContext);
 
         this.scene = new THREE.Scene();
         this.scene.background = new THREE.Color(0x000000);
@@ -194,6 +197,7 @@ export class SceneManager {
     };
 
     render(game: Game): void {
+        this.frameTimer.begin();
         const planetPos = bodyPosition(game.fullWorld, game.central.id, game.time);
         const shipWorld = game.ship.r; // already inertial; floating origin at the ship
         const origin = shipWorld;
@@ -267,6 +271,8 @@ export class SceneManager {
             );
             this.renderView(game, origin);
         }
+        this.frameTimer.end();
+        this.frameTimer.collect();
     }
 
     // Desired camera up: radial below half the body radius, the body spin axis
@@ -304,6 +310,10 @@ export class SceneManager {
         this.renderer.autoClear = false;
         this.renderer.render(this.starScene, this.camera);
         this.renderer.autoClear = autoClear;
+    }
+
+    gpuFrameTimer(): GpuFrameTimer {
+        return this.frameTimer;
     }
 
     surfaceMaterials(): SurfaceMaterialCache {

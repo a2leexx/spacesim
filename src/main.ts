@@ -143,6 +143,11 @@ async function boot(): Promise<void> {
                     sasRefName = (game.target ?? game.central).name;
                 }
             }
+            let gpuLine = '';
+            if (game.view !== 'map') {
+                const gpuMs = scene.gpuFrameTimer().averageMs();
+                if (gpuMs !== null) gpuLine = `gpu: ${gpuMs.toFixed(2)} ms`;
+            }
             hud.update(
                 h,
                 game.warp,
@@ -151,7 +156,8 @@ async function boot(): Promise<void> {
                 game.sasMode,
                 sasRefName,
                 targetLine,
-                maneuverLine
+                maneuverLine,
+                gpuLine
             );
 
             touch.setMapOpen(game.view === 'map');
