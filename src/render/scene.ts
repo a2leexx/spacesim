@@ -62,7 +62,7 @@ export class SceneManager {
     private currentTime = 0;
 
     constructor(container: HTMLElement) {
-        this.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+        this.renderer = new THREE.WebGLRenderer({ antialias: true, reversedDepthBuffer: true });
         this.renderer.setPixelRatio(window.devicePixelRatio);
         this.renderer.setSize(window.innerWidth, window.innerHeight);
         container.appendChild(this.renderer.domElement);
@@ -170,7 +170,7 @@ export class SceneManager {
         const size = this.renderer.getDrawingBufferSize(_drawingBufferSize);
         const width = size.x;
         const height = size.y;
-        const depthTexture = new THREE.DepthTexture(width, height, THREE.UnsignedIntType);
+        const depthTexture = new THREE.DepthTexture(width, height, THREE.FloatType);
         const target = new THREE.WebGLRenderTarget(width, height, {
             // The opaque pass writes working-space (linear) colour; an 8-bit linear
             // buffer quantises dark space/terrain to zero. Half-float keeps it intact.
@@ -182,8 +182,12 @@ export class SceneManager {
         // MSAA keeps terrain/body edges smooth; three resolves the multisampled
         // depth buffer into the depth texture, so the star probes still read it.
         target.samples = 4;
-        const fc = (2 * Math.LN2) / Math.log(this.camera.far + 1);
-        this.starView.setDepthSource(depthTexture, new THREE.Vector2(width, height), fc);
+        this.starView.setDepthSource(
+            depthTexture,
+            new THREE.Vector2(width, height),
+            this.camera.near,
+            this.camera.far
+        );
         return target;
     }
 

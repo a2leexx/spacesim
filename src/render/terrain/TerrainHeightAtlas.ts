@@ -23,7 +23,9 @@ export class TerrainHeightAtlas {
     private framebufferChecked = false;
     private framebufferOk = false;
     private scene = new THREE.Scene();
-    private camera = new THREE.Camera();
+    // Vertex shader outputs clip coordinates directly; OrthographicCamera supplies
+    // the updateProjectionMatrix() that three's reversed-depth render loop calls.
+    private camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     private geometry = new THREE.PlaneGeometry(2, 2);
     private material: THREE.RawShaderMaterial;
 

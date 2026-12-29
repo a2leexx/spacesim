@@ -44,18 +44,17 @@ function smoothstep(a: number, b: number, x: number): number {
     return t * t * (3 - 2 * t);
 }
 
-// Inverse of three's logarithmic depth encoding. With `logarithmicDepthBuffer`
-// the opaque pass writes gl_FragDepth = log2(1 + w) · fc · 0.5, where w is the
-// view-space distance and fc = 2·ln2 / ln(far + 1). Decoding recovers w so the
-// star pass can compare its own distance against the captured depth.
-export function logDepthToViewDistance(depth: number, fc: number): number {
-    return Math.pow(2, (2 * depth) / fc) - 1;
+// Inverse of reversed depth under EXT_clip_control ZERO_TO_ONE (near plane is
+// depth 1, far plane is depth 0). Decoding recovers view-space distance w so
+// the star pass can compare its own distance against the captured depth.
+export function reversedDepthToViewDistance(depth: number, near: number, far: number): number {
+    return (near * far) / (depth * (far - near) + near);
 }
 
 // Forward encoding, exported for round-trip tests and for callers building
 // synthetic depth values.
-export function viewDistanceToLogDepth(distance: number, fc: number): number {
-    return (Math.log2(1 + distance) * fc) / 2;
+export function viewDistanceToReversedDepth(distance: number, near: number, far: number): number {
+    return (near * (far - distance)) / (distance * (far - near));
 }
 
 // Fraction of depth samples (0..1) that lie in front of the star: the centre
@@ -63,12 +62,13 @@ export function viewDistanceToLogDepth(distance: number, fc: number): number {
 export function occlusionFraction(
     depths: readonly number[],
     starDistance: number,
-    fc: number
+    near: number,
+    far: number
 ): number {
     if (depths.length === 0) return 0;
     let hits = 0;
     for (const d of depths) {
-        if (logDepthToViewDistance(d, fc) < starDistance * 0.9999) hits++;
+        if (reversedDepthToViewDistance(d, near, far) < starDistance * 0.9999) hits++;
     }
     return hits / depths.length;
 }
@@ -116,14 +116,15 @@ uniform float uViewportWidthPx;
 uniform float uTanHalfFov;
 uniform sampler2D uDepthTex;
 uniform vec2 uDepthSize;
-uniform float uDepthFC;
+uniform float uNear;
+uniform float uFar;
 uniform float uFullOcclusion;
 varying vec2 vUv;
 varying float vOcclusion;
 varying float vStarDistance;
 
 float viewDistance(float d) {
-  return exp2((2.0 * d) / uDepthFC) - 1.0;
+  return (uNear * uFar) / (d * (uFar - uNear) + uNear);
 }
 
 float depthAt(vec2 uv) {
@@ -176,13 +177,14 @@ uniform float uSpikeStrength;
 uniform vec3 uCoreColor;
 uniform vec3 uHaloColor;
 uniform sampler2D uDepthTex;
-uniform float uDepthFC;
+uniform float uNear;
+uniform float uFar;
 varying vec2 vUv;
 varying float vOcclusion;
 varying float vStarDistance;
 
 float viewDistance(float d) {
-  return exp2((2.0 * d) / uDepthFC) - 1.0;
+  return (uNear * uFar) / (d * (uFar - uNear) + uNear);
 }
 
 void main() {
@@ -222,13 +224,18 @@ void main() {
 `;
 
 function fallbackDepthTexture(): THREE.DataTexture {
-    // 1×1 far-plane depth so an unset source never hides stars.
-    const texture = new THREE.DataTexture(new Uint8Array([255]), 1, 1, THREE.RedFormat);
+    // 1×1 far-plane depth (0 in reversed depth) so an unset source never hides stars.
+    const texture = new THREE.DataTexture(new Uint8Array([0]), 1, 1, THREE.RedFormat);
     texture.needsUpdate = true;
     return texture;
 }
 
-function starMaterial(depth: { texture: THREE.Texture; size: THREE.Vector2; fc: number }): THREE.ShaderMaterial {
+function starMaterial(depth: {
+    texture: THREE.Texture;
+    size: THREE.Vector2;
+    near: number;
+    far: number;
+}): THREE.ShaderMaterial {
     return new THREE.ShaderMaterial({
         uniforms: {
             uQuadRadiusPx: { value: MIN_CORE_PX * HALO },
@@ -243,7 +250,8 @@ function starMaterial(depth: { texture: THREE.Texture; size: THREE.Vector2; fc: 
             uTanHalfFov: { value: Math.tan((30 * Math.PI) / 180) },
             uDepthTex: { value: depth.texture },
             uDepthSize: { value: depth.size.clone() },
-            uDepthFC: { value: depth.fc },
+            uNear: { value: depth.near },
+            uFar: { value: depth.far },
             uFullOcclusion: { value: FULL_OCCLUSION },
         },
         vertexShader: VERT,
@@ -273,17 +281,19 @@ export class StarView {
     private depth = {
         texture: this.fallbackDepth as THREE.Texture,
         size: new THREE.Vector2(1, 1),
-        fc: (2 * Math.LN2) / Math.log(1e15 + 1),
+        near: 0.1,
+        far: 1e15,
     };
 
     constructor(private scene: THREE.Scene) {}
 
     // Point the shaders at the opaque pass's depth texture. Called from the
     // SceneManager whenever the render target is created or resized.
-    setDepthSource(texture: THREE.Texture, size: THREE.Vector2, fc: number): void {
+    setDepthSource(texture: THREE.Texture, size: THREE.Vector2, near: number, far: number): void {
         this.depth.texture = texture;
         this.depth.size.copy(size);
-        this.depth.fc = fc;
+        this.depth.near = near;
+        this.depth.far = far;
         for (const mesh of this.meshes.values()) {
             this.applyDepth(mesh.material as THREE.ShaderMaterial);
         }
@@ -292,7 +302,8 @@ export class StarView {
     private applyDepth(material: THREE.ShaderMaterial): void {
         material.uniforms.uDepthTex.value = this.depth.texture;
         (material.uniforms.uDepthSize.value as THREE.Vector2).copy(this.depth.size);
-        material.uniforms.uDepthFC.value = this.depth.fc;
+        material.uniforms.uNear.value = this.depth.near;
+        material.uniforms.uFar.value = this.depth.far;
     }
 
     update(
@@ -333,9 +344,7 @@ export class StarView {
             // the halo keeps the full spectral tint.
             const tint = planckColor(temperature);
             (u.uHaloColor.value as THREE.Color).setHex(tint);
-            (u.uCoreColor.value as THREE.Color)
-                .setHex(tint)
-                .lerp(new THREE.Color(1, 1, 1), 0.5);
+            (u.uCoreColor.value as THREE.Color).setHex(tint).lerp(new THREE.Color(1, 1, 1), 0.5);
         }
     }
 }

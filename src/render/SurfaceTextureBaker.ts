@@ -38,7 +38,9 @@ void main() {
 export class SurfaceTextureBaker {
     private queue: SurfaceEntry[] = [];
     private bakeScene = new THREE.Scene();
-    private bakeCamera = new THREE.Camera();
+    // Vertex shader outputs clip coordinates directly; OrthographicCamera supplies
+    // the updateProjectionMatrix() that three's reversed-depth render loop calls.
+    private bakeCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     private bakeMaterial: THREE.RawShaderMaterial;
     private bakeGeometry = new THREE.BufferGeometry();
 
