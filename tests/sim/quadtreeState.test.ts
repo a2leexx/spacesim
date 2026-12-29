@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { cubeToSphere, QuadtreeState, selectNodes } from '../../src/render/planetQuadtree';
+import { cubeToSphere, selectNodes } from '../../src/sim/planetGrid';
+import { QuadtreeState } from '../../src/sim/quadtreeState';
 import { scale, v3 } from '../../src/sim/vec3';
 
 const R = 6.371e5;

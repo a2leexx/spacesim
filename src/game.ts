@@ -572,7 +572,7 @@ export class Game {
             }
             const cur = this.rapier.state();
             // Rebuild the leaf colliders when the deepest quadtree leaves under the
-            // ship change (same trigger the renderer uses). Cheap no-op otherwise.
+            // ship change. Incremental tree update is ~0.1 ms when nothing changes.
             this.rapier.buildGround(dom, cur.r);
             const localAlt = len(cur.r) - dom.radius;
             const g = accelerationAt(this.dynWorld, cur.r, this.time);

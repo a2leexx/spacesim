@@ -6,10 +6,10 @@ import {
     LEAF_GRID,
     MAX_DEPTH,
     nodeDir,
-    selectNodes,
     SPLIT_K,
     type QNode,
 } from '../sim/planetGrid';
+import { QuadtreeState } from '../sim/quadtreeState';
 import { norm, scale, v3, type Vec3 } from '../sim/vec3';
 import { surfaceHeight } from '../sim/terrain/TerrainField';
 import { TerrainTileCache } from './TerrainTileCache';
@@ -27,6 +27,7 @@ export class RapierGround {
     private groundLeaves = new Map<string, GroundLeaf>();
     private groundBodyId: string | undefined;
     private heights = new TerrainTileCache();
+    private tree = new QuadtreeState(MAX_DEPTH, SPLIT_K);
 
     constructor(private world: RAPIER.World) {}
 
@@ -35,7 +36,7 @@ export class RapierGround {
             this.clear();
             this.groundBodyId = body.id;
         }
-        const leaves = selectNodes(shipLocal, body.radius, MAX_DEPTH, SPLIT_K);
+        const leaves = this.tree.update(shipLocal, body.radius).leaves;
         let maxDepth = 0;
         for (const leaf of leaves) maxDepth = Math.max(maxDepth, leaf.depth);
         const deepest = leaves.filter((leaf) => leaf.depth === maxDepth);
@@ -91,6 +92,7 @@ export class RapierGround {
     clear(): void {
         for (const key of [...this.groundLeaves.keys()]) this.removeLeaf(key);
         this.heights.clear();
+        this.tree = new QuadtreeState(MAX_DEPTH, SPLIT_K);
         this.groundBodyId = undefined;
     }
 
