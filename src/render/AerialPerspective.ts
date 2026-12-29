@@ -14,13 +14,18 @@ const SUN_IRRADIANCE = 1.5;
 export const AERIAL_NODES = [0.0694318442, 0.3300094782, 0.6699905218, 0.9305681558] as const;
 export const AERIAL_WEIGHTS = [0.1739274226, 0.3260725774, 0.3260725774, 0.1739274226] as const;
 
+// Keeps the continued below-horizon airmass from hitting a pole: for Mie
+// (m0M = 2 m0R) the unclamped denominator crosses zero near c = -0.117 and
+// turns sun transmittance into a hard wall that four samples cannot resolve.
+export const AERIAL_AIRMASS_D_MIN = 0.2;
+
 // Plane-parallel sec(z) blended into the spherical horizon column. For cosZenith
 // < 0 (sun below the local horizon at altitude, still visible over the planet
 // limb) continue the airmass downward so sun transmittance keeps falling instead
 // of freezing at m0.
 export function aerialAirMassValue(cosZenith: number, m0: number): number {
     if (cosZenith >= 0) return m0 / (1 + (m0 - 1) * Math.min(cosZenith, 1));
-    const d = Math.max(1 + 0.3 * cosZenith * m0, 1e-4);
+    const d = Math.max(1 + 0.3 * cosZenith * m0, AERIAL_AIRMASS_D_MIN);
     return m0 / (d * d);
 }
 
@@ -94,6 +99,12 @@ uniform float uAerialSunIrradiance;
 varying vec3 vAerialWorldPos;
 
 const float AERIAL_PI = 3.141592653589793;
+const float AERIAL_AIRMASS_D_MIN = ${AERIAL_AIRMASS_D_MIN};
+// The finite-star penumbra is widened to at least the quadrature footprint so
+// the four samples cannot step across a narrow shadow edge.
+const float AERIAL_PENUMBRA_BLUR_K = 0.4;
+const float AERIAL_MAX_PENUMBRA_BLUR = 0.08;
+const float AERIAL_COS_PLANET_FLOOR = 0.1;
 
 // Gauss-Legendre nodes and weights on [0, 1] (four-point rule).
 float aerialNode(int i) {
@@ -126,8 +137,29 @@ float aerialAirMass(float cosZenith, float m0) {
     if (cosZenith >= 0.0) {
         return m0 / (1.0 + (m0 - 1.0) * min(cosZenith, 1.0));
     }
-    float d = max(1.0 + 0.3 * cosZenith * m0, 1e-4);
+    float d = max(1.0 + 0.3 * cosZenith * m0, AERIAL_AIRMASS_D_MIN);
     return m0 / (d * d);
+}
+
+float aerialVisibility(vec3 up, vec3 dir, float r, float sunElevation, float ratio, float cosPlanet, float pathLength) {
+    float upDir = dot(up, dir);
+    float sunElevationSlope =
+        (dot(dir, uAerialSunDir) - sunElevation * upDir) / max(r, 1.0);
+    float cosPlanetSlope =
+        ratio * ratio * upDir /
+        (max(r, 1.0) * max(cosPlanet, AERIAL_COS_PLANET_FLOOR));
+    float clearanceSlope = sunElevationSlope + uAerialStarCos * cosPlanetSlope;
+    float penumbraBlur = min(
+        abs(clearanceSlope) * pathLength * AERIAL_PENUMBRA_BLUR_K,
+        AERIAL_MAX_PENUMBRA_BLUR
+    );
+    float penumbraHalf = max(max(ratio * uAerialStarSin, penumbraBlur), 1e-5);
+    float horizonCenter = -cosPlanet * uAerialStarCos;
+    return smoothstep(
+        horizonCenter - penumbraHalf,
+        horizonCenter + penumbraHalf,
+        sunElevation
+    );
 }
 
 void aerialPerspective(vec3 worldPos, out vec3 inscatter, out vec3 transmittance) {
@@ -198,9 +230,15 @@ void aerialPerspective(vec3 worldPos, out vec3 inscatter, out vec3 transmittance
         float sunElevation = dot(up, uAerialSunDir);
         float ratio = clamp(uAerialRadius / max(r, 1.0), 0.0, 1.0);
         float cosPlanet = sqrt(max(0.0, 1.0 - ratio * ratio));
-        float umbra = -(cosPlanet * uAerialStarCos + ratio * uAerialStarSin);
-        float lightEdge = ratio * uAerialStarSin - cosPlanet * uAerialStarCos;
-        float sunVisible = smoothstep(umbra, max(lightEdge, umbra + 1e-5), sunElevation);
+        float sunVisible = aerialVisibility(
+            up,
+            dir,
+            r,
+            sunElevation,
+            ratio,
+            cosPlanet,
+            pathLength
+        );
 
         float x = max(r, 1.0) * invH;
         float m0R = sqrt(AERIAL_PI * x * 0.5);

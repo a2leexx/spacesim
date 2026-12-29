@@ -39,6 +39,15 @@ describe('aerialAirMassValue', () => {
         }
     });
 
+    it('keeps the below-horizon growth bounded without a pole', () => {
+        for (const scale of [10, 14.2, 20, 30]) {
+            for (let c = -0.3; c < 1; c += 0.0005) {
+                const ratio = aerialAirMassValue(c, scale) / aerialAirMassValue(c + 0.0005, scale);
+                expect(ratio).toBeLessThan(1.2);
+            }
+        }
+    });
+
     it('uses a unit-sum Gauss-Legendre rule on (0, 1)', () => {
         expect(AERIAL_WEIGHTS.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 9);
         expect(AERIAL_NODES[0]).toBeGreaterThan(0);
