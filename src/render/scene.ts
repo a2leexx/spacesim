@@ -14,6 +14,7 @@ import { OrbitCameraController } from './orbitCamera';
 import { toRotating } from '../sim/rotation';
 import { surfaceHeight } from '../sim/terrain/TerrainField';
 import { SkyFillLight } from './SkyFillLight';
+import { SunEclipse, type EclipseOccluder } from './SunEclipse';
 
 const _drawingBufferSize = new THREE.Vector2();
 // Time constant (seconds) for smoothly rotating the camera "up" toward its
@@ -38,6 +39,7 @@ export class SceneManager {
     private rapierDebug: RapierDebugView;
     private surfaces: SurfaceMaterialCache;
     private skyFill = new SkyFillLight();
+    private sunEclipse = new SunEclipse();
     // The opaque scene is captured here so stars can read its depth before
     // drawing; the colour attachment is composited to the screen afterwards.
     private sceneTarget: THREE.WebGLRenderTarget;
@@ -107,7 +109,7 @@ export class SceneManager {
         const surfaces = new SurfaceMaterialCache(this.renderer, 1024, this.skyFill);
         this.surfaces = surfaces;
         this.planetView = new PlanetView(this.scene, surfaces, this.renderer, this.skyFill);
-        this.shipView = new ShipView(this.scene, this.skyFill);
+        this.shipView = new ShipView(this.scene, this.skyFill, this.sunEclipse);
         this.skybox = new Skybox(this.scene);
         this.starView = new StarView(this.starScene);
         this.bodiesView = new BodiesView(this.scene, surfaces);
@@ -223,6 +225,15 @@ export class SceneManager {
             const planetRel = sub(planetPos, origin);
             const radial = len(planetRel) > 1e-6 ? norm(scale(planetRel, -1)) : v3(0, 1, 0);
             this.skyFill.update(game.central, alt, toStar, radial);
+            const occluders: EclipseOccluder[] = [];
+            for (const body of game.fullWorld.bodies) {
+                if (body.kind === 'star') continue;
+                occluders.push({
+                    position: bodyPosition(game.fullWorld, body.id, game.time),
+                    radius: body.radius,
+                });
+            }
+            this.sunEclipse.update(shipWorld, starPos, star.radius, occluders);
             const target = this.targetUp(game, radial, alt);
             if (this.upCurrent === null) this.upCurrent = target;
             else this.smoothUp(target, dt);
