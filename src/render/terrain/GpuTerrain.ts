@@ -7,6 +7,7 @@ import { PlanetSurfaceMeshRenderer } from './PlanetSurfaceMeshRenderer';
 import { TerrainTileScheduler } from './TerrainTileScheduler';
 import type { TerrainLeaf } from './TerrainTypes';
 import type { SkyFillLight } from '../SkyFillLight';
+import type { PlanetHorizonOcclusion } from '../PlanetHorizon';
 
 export function terrainAnchor(
     node: TerrainLeaf['node'],
@@ -28,12 +29,14 @@ export class GpuTerrain {
     constructor(
         scene: THREE.Scene,
         private renderer: THREE.WebGLRenderer,
-        skyFill?: SkyFillLight
+        skyFill?: SkyFillLight,
+        horizon?: PlanetHorizonOcclusion
     ) {
         this.meshRenderer = new PlanetSurfaceMeshRenderer(
             scene,
             TERRAIN_ATLAS_CAPACITY,
-            skyFill
+            skyFill,
+            horizon
         );
     }
 

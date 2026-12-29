@@ -5,6 +5,7 @@ import { BIOME_GLSL } from './terrain/SurfaceColorShader';
 import { permutationTexture } from './terrain/GpuTerrainField';
 import { applyGpuTerrainVertex } from './terrain/TerrainVertexShader';
 import { applySkyFill, type SkyFillLight } from './SkyFillLight';
+import { applyPlanetHorizonOcclusion, type PlanetHorizonOcclusion } from './PlanetHorizon';
 
 export type SurfaceGeometryKind = 'sphere' | 'gpuTerrain';
 
@@ -33,7 +34,8 @@ function baseMaterial(
 export function createProceduralSurfaceMaterial(
     body: Body,
     kind: SurfaceGeometryKind,
-    skyFill?: SkyFillLight
+    skyFill?: SkyFillLight,
+    horizon?: PlanetHorizonOcclusion
 ): THREE.MeshStandardMaterial {
     const material = baseMaterial(true, kind);
     const permTexture = permutationTexture(body);
@@ -57,6 +59,7 @@ export function createProceduralSurfaceMaterial(
     };
     material.addEventListener('dispose', () => permTexture.dispose());
     if (skyFill && kind === 'gpuTerrain') applySkyFill(material, skyFill);
+    if (horizon && kind === 'gpuTerrain') applyPlanetHorizonOcclusion(material, horizon);
     return material;
 }
 
@@ -64,7 +67,8 @@ function createBakedMaterial(
     body: Body,
     kind: SurfaceGeometryKind,
     target: THREE.WebGLCubeRenderTarget,
-    skyFill?: SkyFillLight
+    skyFill?: SkyFillLight,
+    horizon?: PlanetHorizonOcclusion
 ): THREE.MeshStandardMaterial {
     const material = baseMaterial(false, kind);
     material.customProgramCacheKey = () => `planet-surface-cubemap-${kind}`;
@@ -90,6 +94,7 @@ function createBakedMaterial(
             );
     };
     if (skyFill && kind === 'gpuTerrain') applySkyFill(material, skyFill);
+    if (horizon && kind === 'gpuTerrain') applyPlanetHorizonOcclusion(material, horizon);
     return material;
 }
 
@@ -97,10 +102,11 @@ export function createSurfaceMaterials(
     body: Body,
     kind: SurfaceGeometryKind,
     target: THREE.WebGLCubeRenderTarget,
-    skyFill?: SkyFillLight
+    skyFill?: SkyFillLight,
+    horizon?: PlanetHorizonOcclusion
 ): SurfaceMaterialVariants {
     return {
-        procedural: createProceduralSurfaceMaterial(body, kind, skyFill),
-        baked: createBakedMaterial(body, kind, target, skyFill),
+        procedural: createProceduralSurfaceMaterial(body, kind, skyFill, horizon),
+        baked: createBakedMaterial(body, kind, target, skyFill, horizon),
     };
 }

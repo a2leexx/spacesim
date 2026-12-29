@@ -15,6 +15,7 @@ import { toRotating } from '../sim/rotation';
 import { surfaceHeight } from '../sim/terrain/TerrainField';
 import { SkyFillLight } from './SkyFillLight';
 import { SunEclipse, type EclipseOccluder } from './SunEclipse';
+import { PlanetHorizonOcclusion } from './PlanetHorizon';
 
 const _drawingBufferSize = new THREE.Vector2();
 // Time constant (seconds) for smoothly rotating the camera "up" toward its
@@ -40,6 +41,7 @@ export class SceneManager {
     private surfaces: SurfaceMaterialCache;
     private skyFill = new SkyFillLight();
     private sunEclipse = new SunEclipse();
+    private planetHorizon = new PlanetHorizonOcclusion();
     // The opaque scene is captured here so stars can read its depth before
     // drawing; the colour attachment is composited to the screen afterwards.
     private sceneTarget: THREE.WebGLRenderTarget;
@@ -106,9 +108,20 @@ export class SceneManager {
         this.scene.add(this.sun);
         this.scene.add(this.sun.target);
 
-        const surfaces = new SurfaceMaterialCache(this.renderer, 1024, this.skyFill);
+        const surfaces = new SurfaceMaterialCache(
+            this.renderer,
+            1024,
+            this.skyFill,
+            this.planetHorizon
+        );
         this.surfaces = surfaces;
-        this.planetView = new PlanetView(this.scene, surfaces, this.renderer, this.skyFill);
+        this.planetView = new PlanetView(
+            this.scene,
+            surfaces,
+            this.renderer,
+            this.skyFill,
+            this.planetHorizon
+        );
         this.shipView = new ShipView(this.scene, this.skyFill, this.sunEclipse);
         this.skybox = new Skybox(this.scene);
         this.starView = new StarView(this.starScene);
@@ -225,6 +238,9 @@ export class SceneManager {
             const planetRel = sub(planetPos, origin);
             const radial = len(planetRel) > 1e-6 ? norm(scale(planetRel, -1)) : v3(0, 1, 0);
             this.skyFill.update(game.central, alt, toStar, radial);
+            const starDistance = len(sub(starPos, planetPos));
+            const starAngular = Math.asin(Math.min(1, star.radius / Math.max(starDistance, 1)));
+            this.planetHorizon.update(planetRel, game.central.radius, toStar, starAngular);
             const occluders: EclipseOccluder[] = [];
             for (const body of game.fullWorld.bodies) {
                 if (body.kind === 'star') continue;

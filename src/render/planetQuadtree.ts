@@ -15,6 +15,7 @@ import type { SurfaceMaterialCache } from './SurfaceMaterialCache';
 import { GpuTerrain, type TerrainLeaf } from './terrain/GpuTerrain';
 import type { Game } from '../game';
 import type { SkyFillLight } from './SkyFillLight';
+import type { PlanetHorizonOcclusion } from './PlanetHorizon';
 
 export {
     cubeToSphere,
@@ -114,9 +115,10 @@ export class PlanetQuadtree {
         scene: THREE.Scene,
         private surfaces: SurfaceMaterialCache,
         renderer: THREE.WebGLRenderer,
-        skyFill?: SkyFillLight
+        skyFill?: SkyFillLight,
+        horizon?: PlanetHorizonOcclusion
     ) {
-        this.gpu = new GpuTerrain(scene, renderer, skyFill);
+        this.gpu = new GpuTerrain(scene, renderer, skyFill, horizon);
     }
 
     update(game: Game, planetPos: Vec3, origin: Vec3): void {
