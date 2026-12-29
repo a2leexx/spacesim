@@ -6,6 +6,7 @@ import { TERRAIN_ATLAS_CAPACITY, TerrainHeightAtlas } from './TerrainHeightAtlas
 import { PlanetSurfaceMeshRenderer } from './PlanetSurfaceMeshRenderer';
 import { TerrainTileScheduler } from './TerrainTileScheduler';
 import type { TerrainLeaf } from './TerrainTypes';
+import type { SkyFillLight } from '../SkyFillLight';
 
 export function terrainAnchor(
     node: TerrainLeaf['node'],
@@ -26,9 +27,14 @@ export class GpuTerrain {
 
     constructor(
         scene: THREE.Scene,
-        private renderer: THREE.WebGLRenderer
+        private renderer: THREE.WebGLRenderer,
+        skyFill?: SkyFillLight
     ) {
-        this.meshRenderer = new PlanetSurfaceMeshRenderer(scene, TERRAIN_ATLAS_CAPACITY);
+        this.meshRenderer = new PlanetSurfaceMeshRenderer(
+            scene,
+            TERRAIN_ATLAS_CAPACITY,
+            skyFill
+        );
     }
 
     setVisible(visible: boolean): void {

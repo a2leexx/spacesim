@@ -5,6 +5,7 @@ import { rotationQuat } from '../../sim/rotation';
 import { scale, sub, len, type Vec3 } from '../../sim/vec3';
 import type { TerrainHeightAtlas } from './TerrainHeightAtlas';
 import type { TerrainLeaf } from './TerrainTypes';
+import { applySkyFill, type SkyFillLight } from '../SkyFillLight';
 import {
     applyOceanVertex,
     createTerrainGrid,
@@ -37,7 +38,8 @@ export class PlanetSurfaceMeshRenderer {
 
     constructor(
         private scene: THREE.Scene,
-        private capacity: number
+        private capacity: number,
+        private skyFill?: SkyFillLight
     ) {}
 
     setVisible(visible: boolean): void {
@@ -65,6 +67,7 @@ export class PlanetSurfaceMeshRenderer {
             });
             oceanMaterial.onBeforeCompile = (shader) =>
                 applyOceanVertex(shader, body.radius, body.ocean!.level);
+            if (this.skyFill) applySkyFill(oceanMaterial, this.skyFill);
             this.ocean = new THREE.InstancedMesh(geometry, oceanMaterial, this.capacity);
             this.ocean.instanceMatrix = this.mesh.instanceMatrix;
             this.ocean.frustumCulled = false;

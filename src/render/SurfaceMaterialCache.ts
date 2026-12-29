@@ -4,6 +4,7 @@ import { createSurfaceMaterials, type SurfaceGeometryKind } from './SurfaceMater
 import type { SurfaceEntry } from './SurfaceEntry';
 import { SurfaceTextureBaker } from './SurfaceTextureBaker';
 import { permutationTexture } from './terrain/GpuTerrainField';
+import type { SkyFillLight } from './SkyFillLight';
 
 export class SurfaceMaterialCache {
     private entries = new Map<string, SurfaceEntry>();
@@ -11,7 +12,8 @@ export class SurfaceMaterialCache {
 
     constructor(
         renderer: THREE.WebGLRenderer,
-        private faceSize = 1024
+        private faceSize = 1024,
+        private skyFill?: SkyFillLight
     ) {
         this.baker = new SurfaceTextureBaker(renderer, faceSize);
     }
@@ -29,7 +31,7 @@ export class SurfaceMaterialCache {
                 body,
                 materials: {
                     sphere: createSurfaceMaterials(body, 'sphere', target),
-                    gpuTerrain: createSurfaceMaterials(body, 'gpuTerrain', target),
+                    gpuTerrain: createSurfaceMaterials(body, 'gpuTerrain', target, this.skyFill),
                 },
                 target,
                 permTexture: permutationTexture(body),

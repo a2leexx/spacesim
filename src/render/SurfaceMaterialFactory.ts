@@ -4,6 +4,7 @@ import { bodyColor } from './appearance';
 import { BIOME_GLSL } from './terrain/SurfaceColorShader';
 import { permutationTexture } from './terrain/GpuTerrainField';
 import { applyGpuTerrainVertex } from './terrain/TerrainVertexShader';
+import { applySkyFill, type SkyFillLight } from './SkyFillLight';
 
 export type SurfaceGeometryKind = 'sphere' | 'gpuTerrain';
 
@@ -31,7 +32,8 @@ function baseMaterial(
 
 export function createProceduralSurfaceMaterial(
     body: Body,
-    kind: SurfaceGeometryKind
+    kind: SurfaceGeometryKind,
+    skyFill?: SkyFillLight
 ): THREE.MeshStandardMaterial {
     const material = baseMaterial(true, kind);
     const permTexture = permutationTexture(body);
@@ -54,13 +56,15 @@ export function createProceduralSurfaceMaterial(
             );
     };
     material.addEventListener('dispose', () => permTexture.dispose());
+    if (skyFill && kind === 'gpuTerrain') applySkyFill(material, skyFill);
     return material;
 }
 
 function createBakedMaterial(
     body: Body,
     kind: SurfaceGeometryKind,
-    target: THREE.WebGLCubeRenderTarget
+    target: THREE.WebGLCubeRenderTarget,
+    skyFill?: SkyFillLight
 ): THREE.MeshStandardMaterial {
     const material = baseMaterial(false, kind);
     material.customProgramCacheKey = () => `planet-surface-cubemap-${kind}`;
@@ -85,16 +89,18 @@ function createBakedMaterial(
                 '#include <color_fragment>\ndiffuseColor.rgb = texture(uSurfaceMap, normalize(vSurfaceDirection)).rgb;'
             );
     };
+    if (skyFill && kind === 'gpuTerrain') applySkyFill(material, skyFill);
     return material;
 }
 
 export function createSurfaceMaterials(
     body: Body,
     kind: SurfaceGeometryKind,
-    target: THREE.WebGLCubeRenderTarget
+    target: THREE.WebGLCubeRenderTarget,
+    skyFill?: SkyFillLight
 ): SurfaceMaterialVariants {
     return {
-        procedural: createProceduralSurfaceMaterial(body, kind),
-        baked: createBakedMaterial(body, kind, target),
+        procedural: createProceduralSurfaceMaterial(body, kind, skyFill),
+        baked: createBakedMaterial(body, kind, target, skyFill),
     };
 }

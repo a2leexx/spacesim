@@ -3,6 +3,7 @@ import type { Vec3 } from '../sim/vec3';
 import type { Game } from '../game';
 import { PlanetQuadtree } from './planetQuadtree';
 import { SurfaceMaterialCache } from './SurfaceMaterialCache';
+import type { SkyFillLight } from './SkyFillLight';
 
 // Façade over the cube-sphere quadtree: the whole globe is rendered at coarse LOD
 // and deepens continuously near the ship, so there is no sphere/patch swap or pop.
@@ -12,9 +13,10 @@ export class PlanetView {
     constructor(
         scene: THREE.Scene,
         surfaces: SurfaceMaterialCache,
-        gpuRenderer: THREE.WebGLRenderer
+        gpuRenderer: THREE.WebGLRenderer,
+        skyFill?: SkyFillLight
     ) {
-        this.quadtree = new PlanetQuadtree(scene, surfaces, gpuRenderer);
+        this.quadtree = new PlanetQuadtree(scene, surfaces, gpuRenderer, skyFill);
     }
 
     update(game: Game, planetPos: Vec3, origin: Vec3): void {

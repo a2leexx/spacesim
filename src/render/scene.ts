@@ -13,6 +13,7 @@ import { RapierDebugView } from './rapierDebugView';
 import { OrbitCameraController } from './orbitCamera';
 import { toRotating } from '../sim/rotation';
 import { surfaceHeight } from '../sim/terrain/TerrainField';
+import { SkyFillLight } from './SkyFillLight';
 
 const _drawingBufferSize = new THREE.Vector2();
 // Time constant (seconds) for smoothly rotating the camera "up" toward its
@@ -36,6 +37,7 @@ export class SceneManager {
     private atmosphereView: AtmosphereView;
     private rapierDebug: RapierDebugView;
     private surfaces: SurfaceMaterialCache;
+    private skyFill = new SkyFillLight();
     // The opaque scene is captured here so stars can read its depth before
     // drawing; the colour attachment is composited to the screen afterwards.
     private sceneTarget: THREE.WebGLRenderTarget;
@@ -102,10 +104,10 @@ export class SceneManager {
         this.scene.add(this.sun);
         this.scene.add(this.sun.target);
 
-        const surfaces = new SurfaceMaterialCache(this.renderer);
+        const surfaces = new SurfaceMaterialCache(this.renderer, 1024, this.skyFill);
         this.surfaces = surfaces;
-        this.planetView = new PlanetView(this.scene, surfaces, this.renderer);
-        this.shipView = new ShipView(this.scene);
+        this.planetView = new PlanetView(this.scene, surfaces, this.renderer, this.skyFill);
+        this.shipView = new ShipView(this.scene, this.skyFill);
         this.skybox = new Skybox(this.scene);
         this.starView = new StarView(this.starScene);
         this.bodiesView = new BodiesView(this.scene, surfaces);
@@ -220,6 +222,7 @@ export class SceneManager {
             // so it eases over instead of snapping.
             const planetRel = sub(planetPos, origin);
             const radial = len(planetRel) > 1e-6 ? norm(scale(planetRel, -1)) : v3(0, 1, 0);
+            this.skyFill.update(game.central, alt, toStar, radial);
             const target = this.targetUp(game, radial, alt);
             if (this.upCurrent === null) this.upCurrent = target;
             else this.smoothUp(target, dt);
