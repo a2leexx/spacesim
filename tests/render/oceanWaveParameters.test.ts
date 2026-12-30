@@ -5,7 +5,10 @@ import {
     OCEAN_NORMAL_WAVES,
     OCEAN_NORMAL_WAVE_COUNT,
     OCEAN_SWELL_WAVES,
+    longWaveFragmentFade,
     normalWaveLength,
+    swellHandoffRange,
+    swellVertexWeight,
     oceanNormalSlopeGLSL,
     oceanSwellSumGLSL,
     oceanWaveVisibility,
@@ -45,6 +48,20 @@ describe('oceanWaveParameters', () => {
         const k = (2 * Math.PI) / wavelength;
         const omega = waveAngularFrequency(wavelength);
         expect(omega * omega).toBeCloseTo(OCEAN_GRAVITY * k, 10);
+    });
+
+    it('hands swell slope from vertices to fragments continuously and fades out far away', () => {
+        for (const w of OCEAN_SWELL_WAVES) {
+            const [dFull, dZero] = swellHandoffRange(w.wavelength);
+            for (let d = 0; d <= 2000; d += 17) {
+                const fragShare = 1 - swellVertexWeight(w.wavelength, d);
+                expect(swellVertexWeight(w.wavelength, d) + fragShare).toBeCloseTo(1, 12);
+            }
+            expect(swellVertexWeight(w.wavelength, dFull - 1)).toBe(1);
+            expect(swellVertexWeight(w.wavelength, dZero + 1)).toBe(0);
+        }
+        expect(longWaveFragmentFade(5000, 637100)).toBe(1);
+        expect(longWaveFragmentFade(40000, 637100)).toBe(0);
     });
 
     it('fades wave visibility out between 3% and 7.5% of ocean radius', () => {

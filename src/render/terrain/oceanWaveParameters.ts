@@ -18,9 +18,6 @@ export const OCEAN_GRAVITY = 9.82;
 export const OCEAN_NORMAL_TILE_METERS = 48;
 export const OCEAN_NORMAL_MAP_SIZE = 512;
 export const OCEAN_NORMAL_WAVE_COUNT = 15;
-// Shore-level waves disappear between L = 3*edge and L = 6*edge (GPU Gems 1.3.3).
-export const EDGE_FADE_MIN = 3;
-export const EDGE_FADE_MAX = 6;
 
 function norm3(v: readonly [number, number, number]): [number, number, number] {
     const l = Math.hypot(v[0], v[1], v[2]) || 1;
@@ -112,23 +109,63 @@ export function orthonormalOceanBasis(): {
 
 const f = (x: number): string => x.toFixed(6);
 
+const smooth = (edge0: number, edge1: number, x: number): number => {
+    const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
+    return t * t * (3 - 2 * t);
+};
+
+// Distance handoff bounds per swell wavelength. Pure camera-distance weights
+// are identical at shared vertices of any two quadtree leaves, avoiding LOD seams.
+export function swellHandoffRange(wavelength: number): [number, number] {
+    return [wavelength * 4.2, wavelength * 8.5];
+}
+
+export function swellVertexWeight(wavelength: number, camDist: number): number {
+    const [dFull, dZero] = swellHandoffRange(wavelength);
+    return 1 - smooth(dFull, dZero, camDist);
+}
+
+// Long-wave fragment slopes reach out to ~10 km and fade to zero by ~27 km on 1a
+// (covering the geometric sea horizon at few-hundred-metre altitudes).
+export function longWaveFragmentFade(camDist: number, oceanRadius: number): number {
+    return 1 - smooth(0.016 * oceanRadius, 0.042 * oceanRadius, camDist);
+}
+
 export function oceanSwellSumGLSL(): string {
     return OCEAN_SWELL_WAVES.map((w) => {
         const k = (2 * Math.PI) / w.wavelength;
         const omega = waveAngularFrequency(w.wavelength);
+        const [dFull, dZero] = swellHandoffRange(w.wavelength);
         const [dx, dy, dz] = w.direction;
         return `
     {
         vec3 dirW = vec3(${f(dx)}, ${f(dy)}, ${f(dz)});
         vec3 tanW = normalize(dirW - up * dot(up, dirW));
-        float lFade = smoothstep(edgeLength * ${f(EDGE_FADE_MIN)}, edgeLength * ${f(
-            EDGE_FADE_MAX
-        )}, ${f(w.wavelength)});
+        float wV = 1.0 - smoothstep(${f(dFull)}, ${f(dZero)}, camDist);
         float phase = ${f(k)} * dot(pLocal, dirW) - ${f(omega)} * uOceanTime + ${f(w.phase0)};
-        float amp = ${f(w.amplitude)} * lFade * envFade;
+        float amp = ${f(w.amplitude)} * wV * envFade;
         float horiz = ${f(w.steepness)} * amp * cos(phase) * horizMask;
         disp += up * (amp * sin(phase)) + tanW * horiz;
     }`;
+    }).join('\n');
+}
+
+export function oceanFragmentSwellSlopeGLSL(): string {
+    return OCEAN_SWELL_WAVES.map((w) => {
+        const k = (2 * Math.PI) / w.wavelength;
+        const kA = k * w.amplitude;
+        const omega = waveAngularFrequency(w.wavelength);
+        const [dFull, dZero] = swellHandoffRange(w.wavelength);
+        const [dx, dy, dz] = w.direction;
+        return `
+        {
+            vec3 dirW = vec3(${f(dx)}, ${f(dy)}, ${f(dz)});
+            vec3 tanW = normalize(dirW - upL * dot(upL, dirW));
+            float wF = smoothstep(${f(dFull)}, ${f(dZero)}, camDist);
+            float phase = ${f(k)} * dot(pLoc, dirW) - ${f(omega)} * uOceanTime + ${f(w.phase0)};
+            float s = ${f(kA)} * cos(phase) * (wF * longFade);
+            slopeUV += vec2(dot(tanW, tLoc), dot(tanW, bLoc)) * s;
+        }`;
     }).join('\n');
 }
 
