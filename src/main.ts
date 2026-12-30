@@ -7,6 +7,7 @@ import { Hud, fmt, fmtTime } from './ui/hud';
 import { TouchControls } from './ui/touch';
 import { Map3DView } from './ui/map3d';
 import { GameMenu } from './ui/GameMenu';
+import { loadRenderSettings, saveRenderSettings } from './render/renderSettings';
 import { dist } from './sim/vec3';
 import { bodyPosition, type World } from './sim/world';
 import { createGameSave, type GameSave, type WorldId } from './save/gameSave';
@@ -35,8 +36,15 @@ async function boot(): Promise<void> {
         '<pre id="hud"></pre>' +
         '<div id="help">mouse: orbit/zoom · W/S pitch · A/D yaw · Q/E roll · Shift/Ctrl throttle · Z full · X cut · T sas · G/H pro/retro · N/B normal/anti · R/F radial out/in · V maneuver · &lt;/&gt; warp · M map · P physics debug · ` reset target/ref · Esc menu</div>';
 
-    const scene = new SceneManager(document.querySelector<HTMLDivElement>('#view')!);
+    let renderSettings = loadRenderSettings(localStorage);
+    const scene = new SceneManager(
+        document.querySelector<HTMLDivElement>('#view')!,
+        renderSettings
+    );
     const map = new Map3DView(app, scene.mapRenderer(), scene.surfaceMaterials());
+    // Map3DView's constructor sets a default pixelRatio on the shared renderer;
+    // re-apply the chosen settings after both views exist.
+    scene.applyRenderSettings(renderSettings);
     const input = new Input();
     input.attach();
     const touch = new TouchControls(app, input, {
@@ -77,7 +85,21 @@ async function boot(): Promise<void> {
             clearSave(localStorage);
             startGame();
         },
+        onRenderSettingsChange: (next) => {
+            renderSettings = next;
+            saveRenderSettings(localStorage, renderSettings);
+            scene.applyRenderSettings(renderSettings);
+            menu.setRenderSettings(renderSettings);
+        },
+        getRenderInfo: () => describeRenderInfo(),
     });
+    menu.setRenderSettings(renderSettings);
+
+    function describeRenderInfo(): string {
+        const gl = scene.mapRenderer().getContext();
+        const msaaLabel = renderSettings.msaa === 0 ? 'без MSAA' : `MSAA ${renderSettings.msaa}×`;
+        return `${gl.drawingBufferWidth}×${gl.drawingBufferHeight} · ${msaaLabel}`;
+    }
 
     function togglePauseMenu(): void {
         if (menu.isOpen) {
@@ -93,7 +115,12 @@ async function boot(): Promise<void> {
     }
 
     document.addEventListener('keydown', (e) => {
-        if (e.code === 'Escape') togglePauseMenu();
+        if (e.code !== 'Escape') return;
+        if (menu.isOpen && menu.isSettingsOpen) {
+            menu.showMain();
+            return;
+        }
+        togglePauseMenu();
     });
 
     window.addEventListener('pagehide', saveIfIdle);

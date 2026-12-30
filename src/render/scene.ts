@@ -18,6 +18,11 @@ import { SunEclipse, type EclipseOccluder } from './SunEclipse';
 import { PlanetHorizonOcclusion } from './PlanetHorizon';
 import { AerialPerspective } from './AerialPerspective';
 import { GpuFrameTimer } from './GpuFrameTimer';
+import {
+    DEFAULT_RENDER_SETTINGS,
+    effectivePixelRatio,
+    type RenderSettings,
+} from './renderSettings';
 
 const _drawingBufferSize = new THREE.Vector2();
 // Time constant (seconds) for smoothly rotating the camera "up" toward its
@@ -62,8 +67,10 @@ export class SceneManager {
     private currentTime = 0;
 
     private useReversedDepth = false;
+    private renderSettings: RenderSettings;
 
-    constructor(container: HTMLElement) {
+    constructor(container: HTMLElement, settings: RenderSettings = DEFAULT_RENDER_SETTINGS) {
+        this.renderSettings = settings;
         const clipControlSupported = supportsReversedDepthClipControl();
         this.renderer = new THREE.WebGLRenderer(
             clipControlSupported
@@ -71,8 +78,10 @@ export class SceneManager {
                 : { antialias: true, logarithmicDepthBuffer: true }
         );
         this.useReversedDepth = this.renderer.capabilities.reversedDepthBuffer;
-        // Retina dpr=3 phone screens saturate GPU fill-rate; cap at 2 (dpr=2 desktops unchanged).
-        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        // Retina dpr=3 phone screens saturate GPU fill-rate; cap base ratio at 2 (dpr=2 desktops unchanged).
+        this.renderer.setPixelRatio(
+            effectivePixelRatio(this.renderSettings, window.devicePixelRatio)
+        );
         this.renderer.setSize(window.innerWidth, window.innerHeight);
         container.appendChild(this.renderer.domElement);
         this.frameTimer = new GpuFrameTimer(this.renderer.getContext() as WebGL2RenderingContext);
@@ -194,7 +203,7 @@ export class SceneManager {
         });
         // MSAA keeps terrain/body edges smooth; three resolves the multisampled
         // depth buffer into the depth texture, so the star probes still read it.
-        target.samples = 4;
+        target.samples = this.renderSettings.msaa;
         this.starView.setDepthSource(
             depthTexture,
             new THREE.Vector2(width, height),
@@ -208,11 +217,19 @@ export class SceneManager {
     private onResize = (): void => {
         this.camera.aspect = window.innerWidth / window.innerHeight;
         this.camera.updateProjectionMatrix();
+        this.renderer.setPixelRatio(
+            effectivePixelRatio(this.renderSettings, window.devicePixelRatio)
+        );
         this.renderer.setSize(window.innerWidth, window.innerHeight);
         this.sceneTarget.dispose();
         this.sceneTarget = this.createSceneTarget();
         (this.compositeMaterial.uniforms.uColor.value as THREE.Texture) = this.sceneTarget.texture;
     };
+
+    applyRenderSettings(settings: RenderSettings): void {
+        this.renderSettings = settings;
+        this.onResize();
+    }
 
     render(game: Game): void {
         this.frameTimer.begin();

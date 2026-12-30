@@ -545,6 +545,35 @@
             .game-menu-button:not(:disabled):hover {
                 background: rgba(80, 140, 220, 0.8);
             }
+            .game-menu-stack {
+                display: flex;
+                flex-direction: column;
+                gap: 12px;
+            }
+            .game-menu-stack.game-menu-hidden {
+                display: none;
+            }
+            .game-menu-label {
+                margin: 4px 0 6px;
+                color: #9fb6d6;
+                font:
+                    600 12px/1 ui-monospace,
+                    monospace;
+            }
+            .game-menu-row {
+                display: flex;
+                gap: 8px;
+            }
+            .game-menu-choice {
+                flex: 1;
+                padding: 10px 8px;
+            }
+            .game-menu-info {
+                color: #8ea6c8;
+                font:
+                    12px/1.3 ui-monospace,
+                    monospace;
+            }
         </style>
     </head>
     <body>
