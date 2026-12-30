@@ -134,6 +134,7 @@ export interface OceanWaveShaderUniforms {
     uOceanTime: THREE.IUniform<number>;
     uWaveVisibility: THREE.IUniform<number>;
     uOceanNormalMap: THREE.IUniform<THREE.Texture | null>;
+    uFoamTex: THREE.IUniform<THREE.Texture | null>;
 }
 
 export function createOceanWaveShaderUniforms(): OceanWaveShaderUniforms {
@@ -141,6 +142,7 @@ export function createOceanWaveShaderUniforms(): OceanWaveShaderUniforms {
         uOceanTime: { value: 0 },
         uWaveVisibility: { value: 1 },
         uOceanNormalMap: { value: null },
+        uFoamTex: { value: null },
     };
 }
 
@@ -154,6 +156,7 @@ uniform float uWaveVisibility;
 varying vec2 vOceanUv;
 varying vec3 vOceanTangentView;
 varying vec3 vOceanLocalPos;
+varying float vWaterDepth;
 const vec3 OCEAN_U_AXIS = ${vec3Literal(oceanBasis.u)};
 const vec3 OCEAN_V_AXIS = ${vec3Literal(oceanBasis.v)};
 
@@ -180,7 +183,10 @@ vec3 oceanWaveOffset(vec2 uv, ivec2 ij, float envFade, float camDist) {
 vec3 oceanDisplacedPosition(ivec2 ij, float camDist) {
     vec3 base = oceanPosition(ij);
     vec2 uv = terrainTile.yz + terrainTile.w * vec2(ij) / float(GRID_STEPS);
-    return base + oceanWaveOffset(uv, ij, uWaveVisibility, camDist);
+    ivec2 texel = ivec2(terrainSlot.xy) + ivec2(SLOT_BORDER) + clamp(ij, ivec2(0), ivec2(GRID_STEPS));
+    float bottomH = texelFetch(uTerrainHeight, texel, BASE_LEVEL).r;
+    float shoreFade = smoothstep(0.2, 2.5, uWaterLevel - bottomH);
+    return base + oceanWaveOffset(uv, ij, uWaveVisibility * shoreFade, camDist);
 }
 `;
 
@@ -201,6 +207,7 @@ export function applyOceanVertex(
     shader.uniforms.uOceanTime = waveUniforms.uOceanTime;
     shader.uniforms.uWaveVisibility = waveUniforms.uWaveVisibility;
     shader.uniforms.uOceanNormalMap = waveUniforms.uOceanNormalMap;
+    shader.uniforms.uFoamTex = waveUniforms.uFoamTex;
 
     shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>\n${VERTEX_GLSL}\n${OCEAN_WAVE_GLSL}`)
@@ -217,6 +224,10 @@ export function applyOceanVertex(
     vec3 oceanN = normalize(cross(oceanPu - oceanP, oceanPv - oceanP));
     if (dot(oceanN, oceanDir) < 0.0) oceanN = -oceanN;
     objectNormal = oceanN;
+    ivec2 oceanTexel = ivec2(terrainSlot.xy) + ivec2(SLOT_BORDER) + oceanIj;
+    float bottomH = texelFetch(uTerrainHeight, oceanTexel, BASE_LEVEL).r;
+    float waveLift = dot(oceanP - oceanPosition(oceanIj), oceanDir);
+    vWaterDepth = uWaterLevel + waveLift - bottomH;
     vec3 pSphere = oceanDir * (uTerrainRadius + uWaterLevel);
     vOceanLocalPos = pSphere;
     vOceanUv = vec2(dot(pSphere, OCEAN_U_AXIS), dot(pSphere, OCEAN_V_AXIS)) / ${OCEAN_NORMAL_TILE_METERS.toFixed(1)};
@@ -233,13 +244,25 @@ export function applyOceanVertex(
             '#include <common>',
             `#include <common>
     uniform sampler2D uOceanNormalMap;
+    uniform sampler2D uFoamTex;
     uniform float uOceanTime;
     uniform float uTerrainRadius;
     uniform float uWaveVisibility;
     varying vec2 vOceanUv;
     varying vec3 vOceanTangentView;
     varying vec3 vOceanLocalPos;
+    varying float vWaterDepth;
     const vec3 OCEAN_U_AXIS_F = ${vec3Literal(oceanBasis.u)};`
+        )
+        .replace(
+            '#include <color_fragment>',
+            `#include <color_fragment>
+    float shoreDepth = max(vWaterDepth, 0.0);
+    vec3 deepWaterColor = diffuseColor.rgb;
+    diffuseColor.rgb = mix(vec3(0.05, 0.22, 0.2), deepWaterColor, 1.0 - exp(-shoreDepth * 0.6));
+    float foamEdge = clamp(0.75 - shoreDepth / 0.2, 0.0, 1.0);
+    float lace = texture2D(uFoamTex, vOceanUv * 32.0).r;
+    float shoreFoam = clamp(foamEdge * 1.4 - (1.0 - lace) * 0.9, 0.0, 1.0);`
         )
         .replace(
             '#include <normal_fragment_maps>',
@@ -263,8 +286,19 @@ export function applyOceanVertex(
             }
             vec3 tView = normalize(vOceanTangentView - normal * dot(normal, vOceanTangentView));
             vec3 bView = cross(normal, tView);
+            slopeUV *= smoothstep(0.0, 0.5, shoreDepth);
             normal = normalize(normal - tView * slopeUV.x - bView * slopeUV.y);
         }
+    }`
+        )
+        .replace(
+            '#include <premultiplied_alpha_fragment>',
+            `{
+        float edgeAlpha = smoothstep(0.0, 0.08, shoreDepth);
+        float shoreWaterA = clamp(edgeAlpha * opacity, 0.0, 1.0);
+        float waterAlbedoLum = max(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.02);
+        float litLevel = dot(reflectedLight.directDiffuse + reflectedLight.indirectDiffuse, vec3(0.2126, 0.7152, 0.0722)) / waterAlbedoLum;
+        gl_FragColor = vec4(gl_FragColor.rgb * edgeAlpha + vec3(shoreFoam * litLevel * 0.8), shoreWaterA);
     }`
         );
 }

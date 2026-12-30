@@ -16,6 +16,7 @@ import {
     terrainOceanFloorUniform,
 } from './TerrainVertexShader';
 import { OceanWaveNormalMap } from './OceanWaveNormalMap';
+import { createFoamTexture } from './oceanFoamTexture';
 import { oceanWaveVisibility } from './oceanWaveParameters';
 
 const NEUTRAL_SLOPE = new THREE.DataTexture(
@@ -51,6 +52,7 @@ export class PlanetSurfaceMeshRenderer {
     private quat3 = new THREE.Quaternion();
     private readonly waveUniforms = createOceanWaveShaderUniforms();
     private waveNormalMap: OceanWaveNormalMap | undefined;
+    private foamTexture: THREE.DataTexture | undefined;
     private waveTimeSec = 0;
     private lastWaveUpdateMs = 0;
 
@@ -84,11 +86,16 @@ export class PlanetSurfaceMeshRenderer {
             if (this.renderer && !this.waveNormalMap) {
                 this.waveNormalMap = new OceanWaveNormalMap();
             }
+            this.foamTexture ??= createFoamTexture();
             this.waveUniforms.uOceanNormalMap.value = this.waveNormalMap?.texture ?? NEUTRAL_SLOPE;
+            this.waveUniforms.uFoamTex.value = this.foamTexture;
             const oceanMaterial = new THREE.MeshStandardMaterial({
                 color: body.ocean.color,
                 roughness: 0.28,
                 metalness: 0.05,
+                transparent: true,
+                depthWrite: false,
+                premultipliedAlpha: true,
             });
             oceanMaterial.onBeforeCompile = (shader) =>
                 applyOceanVertex(shader, height, body.radius, body.ocean!.level, this.waveUniforms);
@@ -146,12 +153,8 @@ export class PlanetSurfaceMeshRenderer {
             const oceanRadius = body.radius + body.ocean!.level;
             const opacity = oceanOpacity(len(center) - oceanRadius, oceanRadius);
             const material = this.ocean.material;
-            const transparent = opacity < 1;
-            if (material.transparent !== transparent) {
-                material.transparent = transparent;
-                material.needsUpdate = true;
-            }
-            material.depthWrite = !transparent;
+            material.transparent = true;
+            material.depthWrite = false;
             material.opacity = opacity;
             this.ocean.count = leaves.length;
             this.ocean.visible = opacity > 0;
@@ -175,6 +178,9 @@ export class PlanetSurfaceMeshRenderer {
     dispose(): void {
         this.waveNormalMap?.dispose();
         this.waveNormalMap = undefined;
+        this.foamTexture?.dispose();
+        this.foamTexture = undefined;
+        this.waveUniforms.uFoamTex.value = null;
         if (this.ocean) {
             this.scene.remove(this.ocean);
             this.ocean.material.dispose();
