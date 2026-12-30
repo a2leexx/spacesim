@@ -155,13 +155,6 @@ varying vec3 vOceanTangentView;
 const vec3 OCEAN_U_AXIS = ${vec3Literal(oceanBasis.u)};
 const vec3 OCEAN_V_AXIS = ${vec3Literal(oceanBasis.v)};
 
-float oceanEnvFade(ivec2 ij) {
-    ivec2 texel = ivec2(terrainSlot.xy) + ivec2(SLOT_BORDER) + clamp(ij, ivec2(0), ivec2(GRID_STEPS));
-    float bottomH = texelFetch(uTerrainHeight, texel, BASE_LEVEL).r;
-    float shoreDepth = uWaterLevel - bottomH;
-    return smoothstep(0.3, 5.0, shoreDepth) * uWaveVisibility;
-}
-
 vec3 oceanWaveOffset(vec2 uv, ivec2 ij, float envFade, float edgeLength) {
     vec3 up = normalize(cubePoint(int(terrainTile.x), uv));
     vec3 pLocal = up * uTerrainRadius;
@@ -178,7 +171,7 @@ vec3 oceanDisplacedPosition(ivec2 ij) {
     vec3 base = oceanPosition(ij);
     vec2 uv = terrainTile.yz + terrainTile.w * vec2(ij) / float(GRID_STEPS);
     float edgeLength = 2.0 * uTerrainRadius * terrainTile.w / float(GRID_STEPS);
-    return base + oceanWaveOffset(uv, ij, oceanEnvFade(ij), edgeLength);
+    return base + oceanWaveOffset(uv, ij, uWaveVisibility, edgeLength);
 }
 `;
 
