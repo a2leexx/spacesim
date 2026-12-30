@@ -10,10 +10,22 @@ import { applyPlanetHorizonOcclusion, type PlanetHorizonOcclusion } from '../Pla
 import { applyAerialPerspective, type AerialPerspective } from '../AerialPerspective';
 import {
     applyOceanVertex,
+    createOceanWaveShaderUniforms,
     createTerrainGrid,
     terrainHeightUniform,
     terrainOceanFloorUniform,
 } from './TerrainVertexShader';
+import { OceanWaveNormalMap } from './OceanWaveNormalMap';
+import { oceanWaveVisibility } from './oceanWaveParameters';
+
+const NEUTRAL_SLOPE = new THREE.DataTexture(
+    new Float32Array([0, 0, 0, 0]),
+    1,
+    1,
+    THREE.RGBAFormat,
+    THREE.FloatType
+);
+NEUTRAL_SLOPE.needsUpdate = true;
 
 const OCEAN_FADE_START_RADIUS_FACTOR = 0.08;
 const OCEAN_FADE_END_RADIUS_FACTOR = 0.32;
@@ -37,13 +49,18 @@ export class PlanetSurfaceMeshRenderer {
     private translation = new THREE.Matrix4();
     private rotationMatrix = new THREE.Matrix4();
     private quat3 = new THREE.Quaternion();
+    private readonly waveUniforms = createOceanWaveShaderUniforms();
+    private waveNormalMap: OceanWaveNormalMap | undefined;
+    private waveTimeSec = 0;
+    private lastWaveUpdateMs = 0;
 
     constructor(
         private scene: THREE.Scene,
         private capacity: number,
         private skyFill?: SkyFillLight,
         private horizon?: PlanetHorizonOcclusion,
-        private aerial?: AerialPerspective
+        private aerial?: AerialPerspective,
+        private renderer?: THREE.WebGLRenderer
     ) {}
 
     setVisible(visible: boolean): void {
@@ -64,13 +81,17 @@ export class PlanetSurfaceMeshRenderer {
         this.mesh.name = 'GPU terrain';
         this.scene.add(this.mesh);
         if (body.ocean) {
+            if (this.renderer && !this.waveNormalMap) {
+                this.waveNormalMap = new OceanWaveNormalMap();
+            }
+            this.waveUniforms.uOceanNormalMap.value = this.waveNormalMap?.texture ?? NEUTRAL_SLOPE;
             const oceanMaterial = new THREE.MeshStandardMaterial({
                 color: body.ocean.color,
                 roughness: 0.28,
                 metalness: 0.05,
             });
             oceanMaterial.onBeforeCompile = (shader) =>
-                applyOceanVertex(shader, body.radius, body.ocean!.level);
+                applyOceanVertex(shader, height, body.radius, body.ocean!.level, this.waveUniforms);
             if (this.skyFill) applySkyFill(oceanMaterial, this.skyFill);
             if (this.horizon) applyPlanetHorizonOcclusion(oceanMaterial, this.horizon);
             if (this.aerial && body.atmosphere) applyAerialPerspective(oceanMaterial, this.aerial);
@@ -134,10 +155,26 @@ export class PlanetSurfaceMeshRenderer {
             material.opacity = opacity;
             this.ocean.count = leaves.length;
             this.ocean.visible = opacity > 0;
+            const nowMs = performance.now();
+            const dt = this.lastWaveUpdateMs
+                ? Math.min((nowMs - this.lastWaveUpdateMs) / 1000, 0.1)
+                : 1 / 60;
+            this.lastWaveUpdateMs = nowMs;
+            this.waveTimeSec += dt;
+            this.waveUniforms.uOceanTime.value = this.waveTimeSec;
+            this.waveUniforms.uWaveVisibility.value = oceanWaveVisibility(
+                len(center) - oceanRadius,
+                oceanRadius
+            );
+            if (this.ocean.visible && this.waveNormalMap && this.renderer) {
+                this.waveNormalMap.update(this.renderer, this.waveTimeSec);
+            }
         }
     }
 
     dispose(): void {
+        this.waveNormalMap?.dispose();
+        this.waveNormalMap = undefined;
         if (this.ocean) {
             this.scene.remove(this.ocean);
             this.ocean.material.dispose();

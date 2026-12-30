@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import { LEAF_GRID } from '../../sim/planetGrid';
+import {
+    OCEAN_NORMAL_TILE_METERS,
+    oceanSwellSumGLSL,
+    orthonormalOceanBasis,
+} from './oceanWaveParameters';
 
 export const GRID = LEAF_GRID;
 export const BORDER = 1;
@@ -124,19 +129,129 @@ export function applyGpuTerrainVertex(
         );
 }
 
+export interface OceanWaveShaderUniforms {
+    uOceanTime: THREE.IUniform<number>;
+    uWaveVisibility: THREE.IUniform<number>;
+    uOceanNormalMap: THREE.IUniform<THREE.Texture | null>;
+}
+
+export function createOceanWaveShaderUniforms(): OceanWaveShaderUniforms {
+    return {
+        uOceanTime: { value: 0 },
+        uWaveVisibility: { value: 1 },
+        uOceanNormalMap: { value: null },
+    };
+}
+
+const oceanBasis = orthonormalOceanBasis();
+const vec3Literal = (v: readonly [number, number, number]): string =>
+    `vec3(${v[0].toFixed(6)}, ${v[1].toFixed(6)}, ${v[2].toFixed(6)})`;
+
+const OCEAN_WAVE_GLSL = /* glsl */ `
+uniform float uOceanTime;
+uniform float uWaveVisibility;
+varying vec2 vOceanUv;
+varying vec3 vOceanTangentView;
+const vec3 OCEAN_U_AXIS = ${vec3Literal(oceanBasis.u)};
+const vec3 OCEAN_V_AXIS = ${vec3Literal(oceanBasis.v)};
+
+float oceanEnvFade(ivec2 ij) {
+    ivec2 texel = ivec2(terrainSlot.xy) + ivec2(SLOT_BORDER) + clamp(ij, ivec2(0), ivec2(GRID_STEPS));
+    float bottomH = texelFetch(uTerrainHeight, texel, BASE_LEVEL).r;
+    float shoreDepth = uWaterLevel - bottomH;
+    return smoothstep(0.3, 5.0, shoreDepth) * uWaveVisibility;
+}
+
+vec3 oceanWaveOffset(vec2 uv, ivec2 ij, float envFade, float edgeLength) {
+    vec3 up = normalize(cubePoint(int(terrainTile.x), uv));
+    vec3 pLocal = up * uTerrainRadius;
+    vec2 ijF = vec2(ij);
+    float edgeD = min(min(ijF.x, float(GRID_STEPS) - ijF.x), min(ijF.y, float(GRID_STEPS) - ijF.y));
+    // Zero lateral slide on tile borders keeps coarse/fine edges from tearing apart.
+    float horizMask = smoothstep(0.0, 2.0, edgeD);
+    vec3 disp = vec3(0.0);
+    ${oceanSwellSumGLSL()}
+    return disp;
+}
+
+vec3 oceanDisplacedPosition(ivec2 ij) {
+    vec3 base = oceanPosition(ij);
+    vec2 uv = terrainTile.yz + terrainTile.w * vec2(ij) / float(GRID_STEPS);
+    float edgeLength = 2.0 * uTerrainRadius * terrainTile.w / float(GRID_STEPS);
+    return base + oceanWaveOffset(uv, ij, oceanEnvFade(ij), edgeLength);
+}
+`;
+
 export function applyOceanVertex(
-    shader: { uniforms: Record<string, THREE.IUniform>; vertexShader: string },
+    shader: {
+        uniforms: Record<string, THREE.IUniform>;
+        vertexShader: string;
+        fragmentShader: string;
+    },
+    height: THREE.Texture,
     radius: number,
-    level: number
+    level: number,
+    waveUniforms: OceanWaveShaderUniforms
 ): void {
     shader.uniforms.uTerrainRadius = { value: radius };
     shader.uniforms.uWaterLevel = { value: level };
+    shader.uniforms.uTerrainHeight = { value: height };
+    shader.uniforms.uOceanTime = waveUniforms.uOceanTime;
+    shader.uniforms.uWaveVisibility = waveUniforms.uWaveVisibility;
+    shader.uniforms.uOceanNormalMap = waveUniforms.uOceanNormalMap;
+
     shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', `#include <common>\n${VERTEX_GLSL}`)
-        .replace('#include <begin_vertex>', 'vec3 transformed = oceanPosition(ivec2(position.xy));')
+        .replace('#include <common>', `#include <common>\n${VERTEX_GLSL}\n${OCEAN_WAVE_GLSL}`)
+        .replace(
+            '#include <begin_vertex>',
+            'vec3 transformed = oceanDisplacedPosition(ivec2(position.xy));'
+        )
         .replace(
             '#include <beginnormal_vertex>',
-            '#include <beginnormal_vertex>\nobjectNormal = terrainDirection(position.xy);'
+            `#include <beginnormal_vertex>
+    ivec2 oceanIj = ivec2(position.xy);
+    vec3 oceanP = oceanDisplacedPosition(oceanIj);
+    vec3 oceanPu = oceanDisplacedPosition(oceanIj + STEP_U);
+    vec3 oceanPv = oceanDisplacedPosition(oceanIj + STEP_V);
+    vec3 oceanDir = terrainDirection(position.xy);
+    vec3 oceanN = normalize(cross(oceanPu - oceanP, oceanPv - oceanP));
+    if (dot(oceanN, oceanDir) < 0.0) oceanN = -oceanN;
+    objectNormal = oceanN;
+    vec3 pSphere = oceanDir * (uTerrainRadius + uWaterLevel);
+    vOceanUv = vec2(dot(pSphere, OCEAN_U_AXIS), dot(pSphere, OCEAN_V_AXIS)) / ${OCEAN_NORMAL_TILE_METERS.toFixed(1)};
+    vec3 tLocal = normalize(OCEAN_U_AXIS - oceanDir * dot(oceanDir, OCEAN_U_AXIS));
+    vec4 oceanTan4 = vec4(tLocal, 0.0);
+    #ifdef USE_INSTANCING
+    oceanTan4 = instanceMatrix * oceanTan4;
+    #endif
+    vOceanTangentView = (modelViewMatrix * oceanTan4).xyz;`
+        );
+
+    shader.fragmentShader = shader.fragmentShader
+        .replace(
+            '#include <common>',
+            `#include <common>
+    uniform sampler2D uOceanNormalMap;
+    uniform float uTerrainRadius;
+    uniform float uWaveVisibility;
+    varying vec2 vOceanUv;
+    varying vec3 vOceanTangentView;`
+        )
+        .replace(
+            '#include <normal_fragment_maps>',
+            `#include <normal_fragment_maps>
+    {
+        float camDist = length(vViewPosition);
+        float detailFade = (1.0 - smoothstep(0.003 * uTerrainRadius, 0.012 * uTerrainRadius, camDist)) * uWaveVisibility;
+        if (detailFade > 0.001) {
+            vec2 uvB = vOceanUv * 0.63 + vec2(0.37, 0.61);
+            vec2 slope = texture2D(uOceanNormalMap, vOceanUv).rg + texture2D(uOceanNormalMap, uvB).rg * (0.63 * 0.7);
+            slope *= detailFade * 1.6;
+            vec3 tView = normalize(vOceanTangentView - normal * dot(normal, vOceanTangentView));
+            vec3 bView = cross(normal, tView);
+            normal = normalize(normal - tView * slope.x - bView * slope.y);
+        }
+    }`
         );
 }
 

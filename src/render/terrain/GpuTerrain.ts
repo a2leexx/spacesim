@@ -39,7 +39,8 @@ export class GpuTerrain {
             TERRAIN_ATLAS_CAPACITY,
             skyFill,
             horizon,
-            aerial
+            aerial,
+            renderer
         );
     }
 
