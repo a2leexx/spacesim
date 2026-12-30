@@ -25,6 +25,9 @@ const WORLD_FACTORIES: Record<WorldId, () => World> = {
 };
 
 async function boot(): Promise<void> {
+    if (import.meta.env.DEV) {
+        void import('./debug/devBridge').then((m) => m.startDevBridge());
+    }
     await RAPIER.init();
     const app = document.querySelector<HTMLDivElement>('#app')!;
     app.innerHTML =
