@@ -184,7 +184,7 @@ export class Map3DView {
         private surfaces: SurfaceMaterialProvider
     ) {
         this.renderer = renderer;
-        this.renderer.setPixelRatio(window.devicePixelRatio);
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         this.renderer.setSize(window.innerWidth, window.innerHeight);
         const canvas = this.renderer.domElement;
         canvas.style.position = 'fixed';

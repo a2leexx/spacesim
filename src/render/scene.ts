@@ -63,7 +63,8 @@ export class SceneManager {
 
     constructor(container: HTMLElement) {
         this.renderer = new THREE.WebGLRenderer({ antialias: true, reversedDepthBuffer: true });
-        this.renderer.setPixelRatio(window.devicePixelRatio);
+        // Retina dpr=3 phone screens saturate GPU fill-rate; cap at 2 (dpr=2 desktops unchanged).
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         this.renderer.setSize(window.innerWidth, window.innerHeight);
         container.appendChild(this.renderer.domElement);
         this.frameTimer = new GpuFrameTimer(this.renderer.getContext() as WebGL2RenderingContext);
