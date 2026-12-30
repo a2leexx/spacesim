@@ -57,18 +57,36 @@ export function viewDistanceToReversedDepth(distance: number, near: number, far:
     return (near * (far - distance)) / (distance * (far - near));
 }
 
+function logDepthFC(far: number): number {
+    return (2 * Math.LN2) / Math.log(far + 1);
+}
+
+// Logarithmic depth encoding used when EXT_clip_control is unavailable.
+export function logDepthToViewDistance(depth: number, fc: number): number {
+    return Math.pow(2, (2 * depth) / fc) - 1;
+}
+
+export function viewDistanceToLogDepth(distance: number, fc: number): number {
+    return (Math.log2(1 + distance) * fc) / 2;
+}
+
 // Fraction of depth samples (0..1) that lie in front of the star: the centre
 // sample plus a ring around the core. 0 = fully visible, 1 = fully hidden.
 export function occlusionFraction(
     depths: readonly number[],
     starDistance: number,
     near: number,
-    far: number
+    far: number,
+    reversed = true
 ): number {
     if (depths.length === 0) return 0;
     let hits = 0;
+    const toView = (d: number) =>
+        reversed
+            ? reversedDepthToViewDistance(d, near, far)
+            : logDepthToViewDistance(d, logDepthFC(far));
     for (const d of depths) {
-        if (reversedDepthToViewDistance(d, near, far) < starDistance * 0.9999) hits++;
+        if (toView(d) < starDistance * 0.9999) hits++;
     }
     return hits / depths.length;
 }
@@ -118,13 +136,15 @@ uniform sampler2D uDepthTex;
 uniform vec2 uDepthSize;
 uniform float uNear;
 uniform float uFar;
+uniform float uDepthFC;
+uniform float uDepthReversed;
 uniform float uFullOcclusion;
 varying vec2 vUv;
 varying float vOcclusion;
 varying float vStarDistance;
 
 float viewDistance(float d) {
-  return (uNear * uFar) / (d * (uFar - uNear) + uNear);
+  return uDepthReversed > 0.5 ? (uNear * uFar) / (d * (uFar - uNear) + uNear) : (exp2((2.0 * d) / uDepthFC) - 1.0);
 }
 
 float depthAt(vec2 uv) {
@@ -179,12 +199,14 @@ uniform vec3 uHaloColor;
 uniform sampler2D uDepthTex;
 uniform float uNear;
 uniform float uFar;
+uniform float uDepthFC;
+uniform float uDepthReversed;
 varying vec2 vUv;
 varying float vOcclusion;
 varying float vStarDistance;
 
 float viewDistance(float d) {
-  return (uNear * uFar) / (d * (uFar - uNear) + uNear);
+  return uDepthReversed > 0.5 ? (uNear * uFar) / (d * (uFar - uNear) + uNear) : (exp2((2.0 * d) / uDepthFC) - 1.0);
 }
 
 void main() {
@@ -235,6 +257,8 @@ function starMaterial(depth: {
     size: THREE.Vector2;
     near: number;
     far: number;
+    fc: number;
+    reversed: boolean;
 }): THREE.ShaderMaterial {
     return new THREE.ShaderMaterial({
         uniforms: {
@@ -252,6 +276,8 @@ function starMaterial(depth: {
             uDepthSize: { value: depth.size.clone() },
             uNear: { value: depth.near },
             uFar: { value: depth.far },
+            uDepthFC: { value: depth.fc },
+            uDepthReversed: { value: depth.reversed ? 1 : 0 },
             uFullOcclusion: { value: FULL_OCCLUSION },
         },
         vertexShader: VERT,
@@ -283,17 +309,29 @@ export class StarView {
         size: new THREE.Vector2(1, 1),
         near: 0.1,
         far: 1e15,
+        fc: logDepthFC(1e15),
+        reversed: true,
     };
 
     constructor(private scene: THREE.Scene) {}
 
     // Point the shaders at the opaque pass's depth texture. Called from the
     // SceneManager whenever the render target is created or resized.
-    setDepthSource(texture: THREE.Texture, size: THREE.Vector2, near: number, far: number): void {
+    setDepthSource(
+        texture: THREE.Texture,
+        size: THREE.Vector2,
+        near: number,
+        far: number,
+        reversed = true
+    ): void {
         this.depth.texture = texture;
         this.depth.size.copy(size);
         this.depth.near = near;
         this.depth.far = far;
+        this.depth.fc = logDepthFC(far);
+        this.depth.reversed = reversed;
+        (this.fallbackDepth.image.data as Uint8Array)[0] = reversed ? 0 : 255;
+        this.fallbackDepth.needsUpdate = true;
         for (const mesh of this.meshes.values()) {
             this.applyDepth(mesh.material as THREE.ShaderMaterial);
         }
@@ -304,6 +342,8 @@ export class StarView {
         (material.uniforms.uDepthSize.value as THREE.Vector2).copy(this.depth.size);
         material.uniforms.uNear.value = this.depth.near;
         material.uniforms.uFar.value = this.depth.far;
+        material.uniforms.uDepthFC.value = this.depth.fc;
+        material.uniforms.uDepthReversed.value = this.depth.reversed ? 1 : 0;
     }
 
     update(

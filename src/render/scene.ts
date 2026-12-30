@@ -61,8 +61,16 @@ export class SceneManager {
     private currentPlanetRel: Vec3 | null = null;
     private currentTime = 0;
 
+    private useReversedDepth = false;
+
     constructor(container: HTMLElement) {
-        this.renderer = new THREE.WebGLRenderer({ antialias: true, reversedDepthBuffer: true });
+        const clipControlSupported = supportsReversedDepthClipControl();
+        this.renderer = new THREE.WebGLRenderer(
+            clipControlSupported
+                ? { antialias: true, reversedDepthBuffer: true }
+                : { antialias: true, logarithmicDepthBuffer: true }
+        );
+        this.useReversedDepth = this.renderer.capabilities.reversedDepthBuffer;
         // Retina dpr=3 phone screens saturate GPU fill-rate; cap at 2 (dpr=2 desktops unchanged).
         this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         this.renderer.setSize(window.innerWidth, window.innerHeight);
@@ -171,7 +179,11 @@ export class SceneManager {
         const size = this.renderer.getDrawingBufferSize(_drawingBufferSize);
         const width = size.x;
         const height = size.y;
-        const depthTexture = new THREE.DepthTexture(width, height, THREE.FloatType);
+        const depthTexture = new THREE.DepthTexture(
+            width,
+            height,
+            this.useReversedDepth ? THREE.FloatType : THREE.UnsignedIntType
+        );
         const target = new THREE.WebGLRenderTarget(width, height, {
             // The opaque pass writes working-space (linear) colour; an 8-bit linear
             // buffer quantises dark space/terrain to zero. Half-float keeps it intact.
@@ -187,7 +199,8 @@ export class SceneManager {
             depthTexture,
             new THREE.Vector2(width, height),
             this.camera.near,
-            this.camera.far
+            this.camera.far,
+            this.useReversedDepth
         );
         return target;
     }
@@ -328,4 +341,12 @@ export class SceneManager {
     mapRenderer(): THREE.WebGLRenderer {
         return this.renderer;
     }
+}
+
+function supportsReversedDepthClipControl(): boolean {
+    const probe = document.createElement('canvas').getContext('webgl2');
+    if (!probe) return false;
+    const supported = probe.getExtension('EXT_clip_control') !== null;
+    probe.getExtension('WEBGL_lose_context')?.loseContext();
+    return supported;
 }
