@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Body } from '../sim/body';
 import { bodyColor } from './appearance';
-import { BIOME_GLSL } from './terrain/SurfaceColorShader';
+import { BIOME_GLSL, BIOME_PALETTE_GLSL } from './terrain/SurfaceColorShader';
 import { permutationTexture } from './terrain/GpuTerrainField';
 import { applyGpuTerrainVertex } from './terrain/TerrainVertexShader';
 import { applySkyFill, type SkyFillLight } from './SkyFillLight';
@@ -67,6 +67,10 @@ export function createProceduralSurfaceMaterial(
     return material;
 }
 
+export function nearColorBlendUniform(material: THREE.Material): THREE.IUniform<number> {
+    return (material.userData.nearColorBlend ??= { value: 0 });
+}
+
 function createBakedMaterial(
     body: Body,
     kind: SurfaceGeometryKind,
@@ -79,23 +83,72 @@ function createBakedMaterial(
     material.customProgramCacheKey = () => `planet-surface-cubemap-${kind}`;
     material.onBeforeCompile = (shader) => {
         shader.uniforms.uSurfaceMap = { value: target.texture };
-        if (kind === 'gpuTerrain') applyGpuTerrainVertex(shader, material, body.radius);
-        const varying = 'varying vec3 vSurfaceDirection;';
-        const direction = surfaceDirection(kind);
+        const uOceanLevel = { value: body.ocean?.level ?? 0 };
+        const uOceanEnabled = { value: body.ocean ? 1 : 0 };
+        shader.uniforms.uOceanLevel = uOceanLevel;
+        shader.uniforms.uOceanEnabled = uOceanEnabled;
+        shader.uniforms.uBaseColor = { value: new THREE.Color(bodyColor(body)) };
+        shader.uniforms.uOceanColor = {
+            value: new THREE.Color(body.ocean?.color ?? 0x164a78),
+        };
+        if (kind === 'gpuTerrain') {
+            applyGpuTerrainVertex(shader, material, body.radius);
+            shader.uniforms.uNearBlend = nearColorBlendUniform(material);
+            const commonVertex =
+                '#include <common>\nuniform float uOceanLevel;\nvarying vec3 vSurfaceDirection;\nvarying float vRelHeight;';
+            shader.vertexShader = shader.vertexShader
+                .replace('#include <common>', commonVertex)
+                .replace(
+                    '#include <color_vertex>',
+                    `#include <color_vertex>
+    vSurfaceDirection = ${surfaceDirection(kind)};
+    ivec2 colorTexel = ivec2(terrainSlot.xy) + ivec2(SLOT_BORDER) + ivec2(position.xy);
+    vRelHeight = texelFetch(uTerrainHeight, colorTexel, BASE_LEVEL).r - uOceanLevel;`
+                );
+            shader.fragmentShader = shader.fragmentShader
+                .replace(
+                    '#include <common>',
+                    `#include <common>
+    uniform samplerCube uSurfaceMap;
+    uniform float uOceanLevel;
+    uniform float uOceanEnabled;
+    uniform float uNearBlend;
+    varying vec3 vSurfaceDirection;
+    varying float vRelHeight;
+    ${BIOME_PALETTE_GLSL}`
+                )
+                .replace(
+                    '#include <color_fragment>',
+                    `#include <color_fragment>
+    vec2 surf = texture(uSurfaceMap, normalize(vSurfaceDirection)).rg;
+    float hRel = surf.x;
+    if (uNearBlend > 0.001) hRel = mix(surf.x, vRelHeight, uNearBlend);
+    diffuseColor.rgb = biomePalette(hRel, surf.y, uOceanEnabled, uOceanLevel);`
+                );
+            return;
+        }
+
         shader.vertexShader = shader.vertexShader
-            .replace('#include <common>', `#include <common>\n${varying}`)
+            .replace('#include <common>', '#include <common>\nvarying vec3 vSurfaceDirection;')
             .replace(
                 '#include <color_vertex>',
-                `#include <color_vertex>\nvSurfaceDirection = ${direction};`
+                `#include <color_vertex>\nvSurfaceDirection = ${surfaceDirection(kind)};`
             );
         shader.fragmentShader = shader.fragmentShader
             .replace(
                 '#include <common>',
-                `#include <common>\n${varying}\nuniform samplerCube uSurfaceMap;`
+                `#include <common>
+    uniform samplerCube uSurfaceMap;
+    uniform float uOceanLevel;
+    uniform float uOceanEnabled;
+    varying vec3 vSurfaceDirection;
+    ${BIOME_PALETTE_GLSL}`
             )
             .replace(
                 '#include <color_fragment>',
-                '#include <color_fragment>\ndiffuseColor.rgb = texture(uSurfaceMap, normalize(vSurfaceDirection)).rgb;'
+                `#include <color_fragment>
+    vec2 surf = texture(uSurfaceMap, normalize(vSurfaceDirection)).rg;
+    diffuseColor.rgb = biomePalette(surf.x, surf.y, uOceanEnabled, uOceanLevel);`
             );
     };
     if (skyFill && kind === 'gpuTerrain') applySkyFill(material, skyFill);

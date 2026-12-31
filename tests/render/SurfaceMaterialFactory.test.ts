@@ -37,6 +37,31 @@ describe('createProceduralSurfaceMaterial', () => {
         expect(sphere.baked.side).toBe(THREE.FrontSide);
         expect(terrain.procedural.side).toBe(THREE.DoubleSide);
         expect(terrain.baked.side).toBe(THREE.DoubleSide);
+        for (const [mat, dir] of [
+            [terrain.baked, 'terrainDirection(position.xy)'],
+            [sphere.baked, 'normalize(position)'],
+        ] as const) {
+            const shader = {
+                uniforms: {} as Record<string, unknown>,
+                vertexShader: '#include <common>\n#include <color_vertex>',
+                fragmentShader: '#include <common>\n#include <color_fragment>',
+            };
+            mat.onBeforeCompile(shader as never, {} as never);
+            expect(shader.vertexShader).toContain(`vSurfaceDirection = ${dir}`);
+            expect(shader.fragmentShader).toContain('samplerCube uSurfaceMap');
+            expect(shader.fragmentShader).toContain('biomePalette');
+            expect(shader.fragmentShader).not.toContain('biomeColor(');
+        }
+        const terrainShader = {
+            uniforms: {} as Record<string, unknown>,
+            vertexShader: '#include <common>\n#include <color_vertex>',
+            fragmentShader: '#include <common>\n#include <color_fragment>',
+        };
+        terrain.baked.onBeforeCompile(terrainShader as never, {} as never);
+        expect(terrainShader.vertexShader).toContain('vRelHeight = texelFetch(uTerrainHeight');
+        expect(terrainShader.fragmentShader).toContain('uniform float uNearBlend;');
+        expect(terrainShader.fragmentShader).toContain('mix(surf.x, vRelHeight, uNearBlend)');
+
         sphere.procedural.dispose();
         sphere.baked.dispose();
         terrain.procedural.dispose();

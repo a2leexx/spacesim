@@ -1,7 +1,6 @@
 import * as THREE from 'three';
-import { bodyColor } from './appearance';
 import type { SurfaceEntry } from './SurfaceEntry';
-import { BIOME_GLSL } from './terrain/SurfaceColorShader';
+import { TERRAIN_FIELD_GLSL } from './terrain/GpuTerrainField';
 
 const BAKE_VERTEX_SHADER = /* glsl */ `
 in vec3 position;
@@ -13,7 +12,7 @@ void main() {
 const BAKE_FRAGMENT_SHADER = /* glsl */ `
 precision highp float;
 precision highp int;
-${BIOME_GLSL}
+${TERRAIN_FIELD_GLSL}
 uniform int uFace;
 uniform float uResolution;
 out vec4 outColor;
@@ -31,7 +30,11 @@ vec3 faceDirection(int face, vec2 uv) {
 
 void main() {
     vec3 direction = faceDirection(uFace, gl_FragCoord.xy / uResolution);
-    outColor = vec4(biomeColor(direction), 1.0);
+    float height;
+    float mountainMask;
+    terrainFields(direction * uRadius, height, mountainMask);
+    float oceanLevel = uOceanEnabled > 0.5 ? uOceanLevel : 0.0;
+    outColor = vec4(height - oceanLevel, mountainMask, 0.0, 1.0);
 }
 `;
 
@@ -61,8 +64,6 @@ export class SurfaceTextureBaker {
                 uRadius: { value: 0 },
                 uOceanEnabled: { value: 0 },
                 uOceanLevel: { value: 0 },
-                uOceanColor: { value: new THREE.Color() },
-                uBaseColor: { value: new THREE.Color() },
                 uFace: { value: 0 },
                 uResolution: { value: faceSize },
             },
@@ -85,8 +86,6 @@ export class SurfaceTextureBaker {
         this.bakeMaterial.uniforms.uRadius.value = entry.body.radius;
         this.bakeMaterial.uniforms.uOceanEnabled.value = entry.body.ocean ? 1 : 0;
         this.bakeMaterial.uniforms.uOceanLevel.value = entry.body.ocean?.level ?? 0;
-        this.bakeMaterial.uniforms.uOceanColor.value.set(entry.body.ocean?.color ?? 0x164a78);
-        this.bakeMaterial.uniforms.uBaseColor.value.set(bodyColor(entry.body));
         try {
             this.renderer.setRenderTarget(entry.target, entry.face);
             this.renderer.render(this.bakeScene, this.bakeCamera);

@@ -1,9 +1,11 @@
 import type * as THREE from 'three';
-import { sub, type Vec3 } from '../sim/vec3';
+import { sub, len, type Vec3 } from '../sim/vec3';
 import { toRotating } from '../sim/rotation';
 import { indexLeaves, indexedNeighborDepths, MAX_DEPTH, SPLIT_K } from '../sim/planetGrid';
 import { QuadtreeState } from '../sim/quadtreeState';
 import type { SurfaceMaterialCache } from './SurfaceMaterialCache';
+import { nearColorBlendUniform } from './SurfaceMaterialFactory';
+import { nearHeightBlendWeight } from './terrain/SurfaceColorShader';
 import { GpuTerrain, type TerrainLeaf } from './terrain/GpuTerrain';
 import type { Game } from '../game';
 import type { SkyFillLight } from './SkyFillLight';
@@ -53,6 +55,9 @@ export class PlanetQuadtree {
         }
         this.gpu.setVisible(true);
         const material = this.surfaces.material(body, 'gpuTerrain');
+        const oceanLevel = body.ocean?.level ?? 0;
+        const altAboveSea = len(sub(game.ship.r, planetPos)) - (body.radius + oceanLevel);
+        nearColorBlendUniform(material).value = nearHeightBlendWeight(altAboveSea);
         // The quadtree selects detail by ship position in the body frame; convert
         // the inertial ship offset into the co-rotating (body) frame, matching the
         // body-fixed leaf directions and the rendered surface.

@@ -23,6 +23,10 @@ describe('SurfaceTextureBaker', () => {
         const scene = renderer.render.mock.calls[0][0] as THREE.Scene;
         const mesh = scene.children[0] as THREE.Mesh;
         const position = mesh.geometry.getAttribute('position');
+        const material = mesh.material as THREE.RawShaderMaterial;
+        expect(material.fragmentShader).toContain(
+            'outColor = vec4(height - oceanLevel, mountainMask'
+        );
         expect(position.count).toBe(3);
         mesh.geometry.computeBoundingSphere();
         expect(Number.isFinite(mesh.geometry.boundingSphere?.radius)).toBe(true);

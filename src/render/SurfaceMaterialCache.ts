@@ -26,7 +26,8 @@ export class SurfaceMaterialCache {
         let entry = this.entries.get(body.id);
         if (!entry) {
             const target = new THREE.WebGLCubeRenderTarget(this.faceSize, {
-                type: THREE.UnsignedByteType,
+                type: THREE.HalfFloatType,
+                internalFormat: 'RGBA16F',
                 generateMipmaps: true,
                 minFilter: THREE.LinearMipmapLinearFilter,
                 magFilter: THREE.LinearFilter,
