@@ -69,7 +69,7 @@ describe('PlanetSurfaceMeshRenderer', () => {
         expect(ocean.visible).toBe(false);
         expect(ocean.material.opacity).toBe(0);
         expect(ocean.material.transparent).toBe(true);
-        expect(ocean.material.depthWrite).toBe(false);
+        expect(ocean.material.depthWrite).toBe(true);
         renderer.dispose();
         expect(meshes(scene)).toHaveLength(0);
     });

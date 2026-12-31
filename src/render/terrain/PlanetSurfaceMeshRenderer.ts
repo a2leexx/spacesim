@@ -94,7 +94,7 @@ export class PlanetSurfaceMeshRenderer {
                 roughness: 0.28,
                 metalness: 0.05,
                 transparent: true,
-                depthWrite: false,
+                depthWrite: true,
                 premultipliedAlpha: true,
             });
             oceanMaterial.onBeforeCompile = (shader) =>
@@ -154,7 +154,7 @@ export class PlanetSurfaceMeshRenderer {
             const opacity = oceanOpacity(len(center) - oceanRadius, oceanRadius);
             const material = this.ocean.material;
             material.transparent = true;
-            material.depthWrite = false;
+            material.depthWrite = true;
             material.opacity = opacity;
             this.ocean.count = leaves.length;
             this.ocean.visible = opacity > 0;
