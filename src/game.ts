@@ -588,7 +588,10 @@ export class Game {
             const thrustAccel = this.ship.throttle * this.ship.thrustAccel;
             const terrainHeight = surfaceHeight(dom, scale(norm(cur.r), dom.radius));
             const groundClearance = localAlt - terrainHeight;
-            this.rapier.step(dtReal, accelWorld, thrustAccel, torqueBody, groundClearance);
+            const water = dom.ocean
+                ? { radius: dom.radius + dom.ocean.level, gravity: len(g) }
+                : undefined;
+            this.rapier.step(dtReal, accelWorld, thrustAccel, torqueBody, groundClearance, water);
             const st = this.rapier.state();
             this.time += dtReal;
             const ppNew = bodyPosition(this.fullWorld, dom.id, this.time);

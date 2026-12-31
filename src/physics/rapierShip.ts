@@ -1,8 +1,16 @@
 import RAPIER from '@dimforge/rapier3d-compat';
-import { v3, add, scale, type Vec3 } from '../sim/vec3';
+import { v3, add, scale, cross, type Vec3 } from '../sim/vec3';
 import { quatRotate, type Quat, type ShipState } from '../sim/ship';
 import type { Body } from '../sim/body';
 import { RapierGround } from './RapierGround';
+import {
+    DEFAULT_HULL_SAMPLES,
+    WATER_ANGULAR_DRAG,
+    WATER_DENSITY,
+    WATER_LINEAR_DRAG,
+    submergenceFraction,
+    type WaterSurface,
+} from './waterBuoyancy';
 
 export { heightAt } from './RapierGround';
 
@@ -11,6 +19,8 @@ export const SHIP_HALF_HEIGHT = 4;
 // Keep Rapier's float32 local position/velocity small relative to the micro-step:
 // larger residual u and t lose precision against a ~0.26 ms subDt and inject
 // spurious radial velocity noise (tens of metres of orbit drift per minute).
+const WATER_SAMPLES = DEFAULT_HULL_SAMPLES;
+const WATER_TOTAL_VOLUME = WATER_SAMPLES.reduce((acc, s) => acc + s.volume, 0);
 const RECENTER_DIST = 500;
 const RESET_SPEED = 5; // transfer local speed into the frame above this
 // Max ground displacement per physics substep. Larger per-step kinematic moves let
@@ -83,7 +93,8 @@ export class RapierShip {
         accelWorld: Vec3,
         thrustAccel: number,
         torqueBody: Vec3,
-        groundClearance?: number
+        groundClearance?: number,
+        water?: WaterSurface
     ): void {
         // Near the ground, kinematic ground jumps per step must stay below
         // MAX_SUBSTEP_DIST so the contact solver keeps grip on the trimesh. Far above
@@ -119,10 +130,49 @@ export class RapierShip {
             this.body.addForce({ x: force.x, y: force.y, z: force.z }, true);
             const torque = quatRotate(q, torqueBody);
             this.body.addTorque({ x: torque.x, y: torque.y, z: torque.z }, true);
+            if (water) this.applyWaterForces(water, q);
             this.world.step();
         }
         this.recenter();
         this.resetVelocityFrame();
+    }
+
+    // Per-substep Archimedes and water drag on hull sample volumes, using total
+    // position/velocity including the floating frame so transfers do not jump depth.
+    private applyWaterForces(water: WaterSurface, q: Quat): void {
+        const t = this.body.translation();
+        const posLocal = v3(t.x, t.y, t.z);
+        const center = add(this.origin, posLocal);
+        const centerR = Math.hypot(center.x, center.y, center.z);
+        if (Math.abs(centerR - water.radius) > 20) return;
+
+        const lv = this.body.linvel();
+        const av = this.body.angvel();
+        const lvVec = v3(lv.x, lv.y, lv.z);
+        const avVec = v3(av.x, av.y, av.z);
+        let displacedVol = 0;
+
+        for (const s of WATER_SAMPLES) {
+            const rotOff = quatRotate(q, s.local);
+            const p = add(center, rotOff);
+            const rLen = Math.hypot(p.x, p.y, p.z);
+            const w = submergenceFraction(rLen, water.radius, s.height);
+            if (w <= 0) continue;
+
+            const up = scale(p, 1 / rLen);
+            const buoy = scale(up, WATER_DENSITY * s.volume * water.gravity * w);
+            const pointVel = add(this.frameVel, add(lvVec, cross(avVec, rotOff)));
+            const drag = scale(pointVel, -WATER_LINEAR_DRAG * w);
+            const f = add(buoy, drag);
+            this.body.addForceAtPoint(f, add(posLocal, rotOff), true);
+            displacedVol += s.volume * w;
+        }
+
+        const subFrac = displacedVol / WATER_TOTAL_VOLUME;
+        if (subFrac > 0) {
+            const damp = scale(avVec, -WATER_ANGULAR_DRAG * subFrac);
+            this.body.addTorque({ x: damp.x, y: damp.y, z: damp.z }, true);
+        }
     }
 
     // KSP-style velocity floating origin: keep the Rapier-local speed small so the
