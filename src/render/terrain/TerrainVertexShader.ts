@@ -172,13 +172,36 @@ float oceanVertexCamDist(vec3 baseLocal) {
 vec3 oceanWaveOffset(vec2 uv, ivec2 ij, float envFade, float camDist) {
     vec3 up = normalize(cubePoint(int(terrainTile.x), uv));
     vec3 pLocal = up * uTerrainRadius;
-    vec2 ijF = vec2(ij);
-    float edgeD = min(min(ijF.x, float(GRID_STEPS) - ijF.x), min(ijF.y, float(GRID_STEPS) - ijF.y));
-    // Zero lateral slide on tile borders keeps coarse/fine edges from tearing apart.
-    float horizMask = smoothstep(0.0, 2.0, edgeD);
+    // Full lateral slide everywhere: pinching it near tile borders creates a crease grid;
+    // oceanStitchedWavePosition closes coarse/fine edges after displacement instead.
+    const float horizMask = 1.0;
     vec3 disp = vec3(0.0);
     ${oceanSwellSumGLSL()}
     return disp;
+}
+
+vec3 oceanWavePosition(ivec2 ij, float camDist) {
+    vec3 base = tileOffset(ij, uWaterLevel);
+    vec2 uv = terrainTile.yz + terrainTile.w * vec2(ij) / float(GRID_STEPS);
+    ivec2 texel = ivec2(terrainSlot.xy) + ivec2(SLOT_BORDER) + clamp(ij, ivec2(0), ivec2(GRID_STEPS));
+    float bottomH = texelFetch(uTerrainHeight, texel, BASE_LEVEL).r;
+    float shoreFade = smoothstep(0.2, 2.5, uWaterLevel - bottomH);
+    return base + oceanWaveOffset(uv, ij, uWaveVisibility * shoreFade, camDist);
+}
+
+// Stitch the already displaced positions so odd border vertices sit on the coarse
+// neighbor's displaced edge segment and Gerstner waves cannot open T-junction gaps.
+vec3 oceanStitchedWavePosition(ivec2 ij, float camDist) {
+    int mask = int(terrainSlot.z);
+    if (ij.y % 2 != 0 && ((ij.x == 0 && (mask & EDGE_LEFT) != 0) ||
+                          (ij.x == GRID_STEPS && (mask & EDGE_RIGHT) != 0))) {
+        return 0.5 * (oceanWavePosition(ij - STEP_V, camDist) + oceanWavePosition(ij + STEP_V, camDist));
+    }
+    if (ij.x % 2 != 0 && ((ij.y == 0 && (mask & EDGE_BOTTOM) != 0) ||
+                          (ij.y == GRID_STEPS && (mask & EDGE_TOP) != 0))) {
+        return 0.5 * (oceanWavePosition(ij - STEP_U, camDist) + oceanWavePosition(ij + STEP_U, camDist));
+    }
+    return oceanWavePosition(ij, camDist);
 }
 
 vec3 oceanDisplacedPosition(ivec2 ij, float camDist) {
@@ -219,7 +242,7 @@ export function applyOceanVertex(
             `#include <beginnormal_vertex>
     ivec2 oceanIj = ivec2(position.xy);
     float oceanCamDist = oceanVertexCamDist(oceanPosition(oceanIj));
-    vec3 oceanP = oceanDisplacedPosition(oceanIj, oceanCamDist);
+    vec3 oceanP = oceanStitchedWavePosition(oceanIj, oceanCamDist);
     vec3 oceanPu = oceanDisplacedPosition(oceanIj + STEP_U, oceanCamDist);
     vec3 oceanPv = oceanDisplacedPosition(oceanIj + STEP_V, oceanCamDist);
     vec3 oceanDir = terrainDirection(position.xy);
