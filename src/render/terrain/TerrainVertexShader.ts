@@ -6,6 +6,7 @@ import {
     oceanSwellSumGLSL,
     orthonormalOceanBasis,
 } from './oceanWaveParameters';
+import { OCEAN_FACE_SEAM_SPAN, oceanFaceUvGLSL } from './oceanFaceUv';
 
 export const GRID = LEAF_GRID;
 export const BORDER = 1;
@@ -135,6 +136,7 @@ export interface OceanWaveShaderUniforms {
     uWaveVisibility: THREE.IUniform<number>;
     uOceanNormalMap: THREE.IUniform<THREE.Texture | null>;
     uFoamTex: THREE.IUniform<THREE.Texture | null>;
+    uOceanPlanetRot: THREE.IUniform<THREE.Matrix3>;
 }
 
 export function createOceanWaveShaderUniforms(): OceanWaveShaderUniforms {
@@ -143,6 +145,7 @@ export function createOceanWaveShaderUniforms(): OceanWaveShaderUniforms {
         uWaveVisibility: { value: 1 },
         uOceanNormalMap: { value: null },
         uFoamTex: { value: null },
+        uOceanPlanetRot: { value: new THREE.Matrix3() },
     };
 }
 
@@ -153,12 +156,10 @@ const vec3Literal = (v: readonly [number, number, number]): string =>
 const OCEAN_WAVE_GLSL = /* glsl */ `
 uniform float uOceanTime;
 uniform float uWaveVisibility;
-varying vec2 vOceanUv;
 varying vec3 vOceanTangentView;
 varying vec3 vOceanLocalPos;
 varying float vWaterDepth;
 const vec3 OCEAN_U_AXIS = ${vec3Literal(oceanBasis.u)};
-const vec3 OCEAN_V_AXIS = ${vec3Literal(oceanBasis.v)};
 
 float oceanVertexCamDist(vec3 baseLocal) {
     vec4 mv = vec4(baseLocal, 1.0);
@@ -208,6 +209,7 @@ export function applyOceanVertex(
     shader.uniforms.uWaveVisibility = waveUniforms.uWaveVisibility;
     shader.uniforms.uOceanNormalMap = waveUniforms.uOceanNormalMap;
     shader.uniforms.uFoamTex = waveUniforms.uFoamTex;
+    shader.uniforms.uOceanPlanetRot = waveUniforms.uOceanPlanetRot;
 
     shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>\n${VERTEX_GLSL}\n${OCEAN_WAVE_GLSL}`)
@@ -230,7 +232,6 @@ export function applyOceanVertex(
     vWaterDepth = uWaterLevel + waveLift - bottomH;
     vec3 pSphere = oceanDir * (uTerrainRadius + uWaterLevel);
     vOceanLocalPos = pSphere;
-    vOceanUv = vec2(dot(pSphere, OCEAN_U_AXIS), dot(pSphere, OCEAN_V_AXIS)) / ${OCEAN_NORMAL_TILE_METERS.toFixed(1)};
     vec3 tLocal = normalize(OCEAN_U_AXIS - oceanDir * dot(oceanDir, OCEAN_U_AXIS));
     vec4 oceanTan4 = vec4(tLocal, 0.0);
     #ifdef USE_INSTANCING
@@ -248,11 +249,12 @@ export function applyOceanVertex(
     uniform float uOceanTime;
     uniform float uTerrainRadius;
     uniform float uWaveVisibility;
-    varying vec2 vOceanUv;
+    uniform mat3 uOceanPlanetRot;
     varying vec3 vOceanTangentView;
     varying vec3 vOceanLocalPos;
     varying float vWaterDepth;
-    const vec3 OCEAN_U_AXIS_F = ${vec3Literal(oceanBasis.u)};`
+    const vec3 OCEAN_U_AXIS_F = ${vec3Literal(oceanBasis.u)};
+    ${oceanFaceUvGLSL(OCEAN_NORMAL_TILE_METERS)}`
         )
         .replace(
             '#include <color_fragment>',
@@ -261,7 +263,33 @@ export function applyOceanVertex(
     vec3 deepWaterColor = diffuseColor.rgb;
     diffuseColor.rgb = mix(vec3(0.05, 0.22, 0.2), deepWaterColor, 1.0 - exp(-shoreDepth * 0.6));
     float foamEdge = clamp(0.75 - shoreDepth / 0.2, 0.0, 1.0);
-    float lace = texture2D(uFoamTex, vOceanUv * 32.0).r;
+    vec3 oceanDLocal = normalize(vOceanLocalPos);
+    float oceanRadiusF = length(vOceanLocalPos);
+    mat3 oceanLocalToView = mat3(viewMatrix) * uOceanPlanetRot;
+    int oceanFaceA = oceanDominantFaceF(oceanDLocal);
+    vec2 oceanUvA;
+    vec3 oceanUviewA, oceanVviewA;
+    oceanFaceMappingF(oceanDLocal, oceanRadiusF, oceanFaceA, oceanLocalToView, oceanUvA, oceanUviewA, oceanVviewA);
+    vec3 oceanAbsD = abs(oceanDLocal);
+    float oceanM1 = max(oceanAbsD.x, max(oceanAbsD.y, oceanAbsD.z));
+    int oceanAxis1 = (oceanAbsD.x >= oceanM1) ? 0 : (oceanAbsD.y >= oceanM1 ? 1 : 2);
+    vec3 oceanRest = oceanAbsD;
+    if (oceanAxis1 == 0) oceanRest.x = -1.0;
+    else if (oceanAxis1 == 1) oceanRest.y = -1.0;
+    else oceanRest.z = -1.0;
+    float oceanM2 = max(oceanRest.x, max(oceanRest.y, oceanRest.z));
+    int oceanAxis2 = (oceanRest.x >= oceanM2) ? 0 : (oceanRest.y >= oceanM2 ? 1 : 2);
+    float oceanWPrim = mix(0.5, 1.0, smoothstep(0.0, ${OCEAN_FACE_SEAM_SPAN.toFixed(4)}, oceanM1 - oceanM2));
+    vec2 oceanUvB = oceanUvA;
+    vec3 oceanUviewB = oceanUviewA, oceanVviewB = oceanVviewA;
+    if (oceanWPrim < 0.999) {
+        oceanFaceMappingF(oceanDLocal, oceanRadiusF, oceanFaceForAxisF(oceanDLocal, oceanAxis2), oceanLocalToView, oceanUvB, oceanUviewB, oceanVviewB);
+    }
+    float lace = texture2D(uFoamTex, oceanUvA * 32.0).r;
+    if (oceanWPrim < 0.999) {
+        float laceB = texture2D(uFoamTex, oceanUvB * 32.0).r;
+        lace = mix(laceB, lace, oceanWPrim);
+    }
     float shoreFoam = clamp(foamEdge * 1.4 - (1.0 - lace) * 0.9, 0.0, 1.0);`
         )
         .replace(
@@ -272,11 +300,19 @@ export function applyOceanVertex(
         float detailFade = (1.0 - smoothstep(0.003 * uTerrainRadius, 0.012 * uTerrainRadius, camDist)) * uWaveVisibility;
         float longFade = (1.0 - smoothstep(0.016 * uTerrainRadius, 0.042 * uTerrainRadius, camDist)) * uWaveVisibility;
         if (detailFade > 0.001 || longFade > 0.001) {
-            vec2 slopeUV = vec2(0.0);
+            vec3 gradDetail = vec3(0.0);
             if (detailFade > 0.001) {
-                vec2 uvB = vOceanUv * 0.63 + vec2(0.37, 0.61);
-                slopeUV += (texture2D(uOceanNormalMap, vOceanUv).rg + texture2D(uOceanNormalMap, uvB).rg * (0.63 * 0.7)) * (detailFade * 1.6);
+                vec2 uvB = oceanUvA * 0.63 + vec2(0.37, 0.61);
+                vec2 slopeA = (texture2D(uOceanNormalMap, oceanUvA).rg + texture2D(uOceanNormalMap, uvB).rg * (0.63 * 0.7)) * (detailFade * 1.6);
+                vec3 gradA = oceanFaceSlopeGradF(slopeA, oceanUviewA, oceanVviewA);
+                gradDetail = gradA;
+                if (oceanWPrim < 0.999) {
+                    vec2 uvB2 = oceanUvB * 0.63 + vec2(0.37, 0.61);
+                    vec2 slopeB = (texture2D(uOceanNormalMap, oceanUvB).rg + texture2D(uOceanNormalMap, uvB2).rg * (0.63 * 0.7)) * (detailFade * 1.6);
+                    gradDetail = mix(oceanFaceSlopeGradF(slopeB, oceanUviewB, oceanVviewB), gradA, oceanWPrim);
+                }
             }
+            vec2 slopeUV = vec2(0.0);
             if (longFade > 0.001) {
                 vec3 upL = normalize(vOceanLocalPos);
                 vec3 pLoc = vOceanLocalPos;
@@ -286,8 +322,8 @@ export function applyOceanVertex(
             }
             vec3 tView = normalize(vOceanTangentView - normal * dot(normal, vOceanTangentView));
             vec3 bView = cross(normal, tView);
-            slopeUV *= smoothstep(0.0, 0.5, shoreDepth);
-            normal = normalize(normal - tView * slopeUV.x - bView * slopeUV.y);
+            vec3 grad = (gradDetail + tView * slopeUV.x + bView * slopeUV.y) * smoothstep(0.0, 0.5, shoreDepth);
+            normal = normalize(normal - grad);
         }
     }`
         )

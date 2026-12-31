@@ -165,6 +165,7 @@ export class PlanetSurfaceMeshRenderer {
             this.lastWaveUpdateMs = nowMs;
             this.waveTimeSec += dt;
             this.waveUniforms.uOceanTime.value = this.waveTimeSec;
+            this.waveUniforms.uOceanPlanetRot.value.setFromMatrix4(this.rotationMatrix);
             this.waveUniforms.uWaveVisibility.value = oceanWaveVisibility(
                 len(center) - oceanRadius,
                 oceanRadius
